@@ -28,24 +28,66 @@ data:
         model_info:
           mode: responses
         litellm_params:
-          model: chatgpt/gpt-6.1-sol
-      - model_name: chatgpt/gpt-6.1-sol
+          model: chatgpt/gpt-6.2-sol
+      - model_name: chatgpt/gpt-6.2-sol
         model_info:
           mode: responses
         litellm_params:
-          model: chatgpt/gpt-6.1-sol
+          model: chatgpt/gpt-6.2-sol
+      - model_name: chatgpt/gpt-6.1-terra
+        model_info:
+          mode: responses
+        litellm_params:
+          model: chatgpt/gpt-6.1-terra
+      - model_name: chatgpt/gpt-6.2-astra
+        model_info:
+          mode: responses
+        litellm_params:
+          model: chatgpt/gpt-6.2-astra
       - model_name: chatgpt/gpt-6-luna
         model_info:
           mode: responses
         litellm_params:
           model: chatgpt/gpt-6-luna
   chatgpt_responses.py: |
+    import re
+
+    from fastapi import HTTPException
     from litellm.integrations.custom_logger import CustomLogger
     from litellm.types.utils import CallTypes
     from litellm.utils import supports_native_streaming
 
+    DEFAULT_ALIAS = "chatgpt-subscription"
+    LISTED_MODELS = {"gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6-luna"}
+    VERSIONED_MODEL = re.compile(
+        r"(?:gpt-|codex-(?:gpt-)?)([0-9]{1,4}(?:\.[0-9]{1,4})*)(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?"
+    )
+
+
+    def allowed_subscription_model(name):
+        model = name.removeprefix("chatgpt/")
+        if name == DEFAULT_ALIAS or model in LISTED_MODELS:
+            return True
+        match = VERSIONED_MODEL.fullmatch(model)
+        if match is None:
+            return False
+        version = tuple(int(part) for part in match[1].split("."))
+        return (version + (0, 0))[:2] > (6, 1)
+
 
     class NativeStream(CustomLogger):
+        async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+            model = data.get("model")
+            if isinstance(model, str) and not allowed_subscription_model(model):
+                raise HTTPException(status_code=404, detail="This model is outside the subscription version policy")
+            return data
+
+        async def async_filter_listed_models(self, user_api_key_dict, model_names):
+            return [
+                name for name in model_names
+                if name == DEFAULT_ALIAS or (name.startswith("chatgpt/") and name.removeprefix("chatgpt/") in LISTED_MODELS)
+            ]
+
         async def async_pre_call_deployment_hook(self, kwargs, call_type):
             model = kwargs.get("model")
             if (
@@ -80,7 +122,7 @@ spec:
   template:
     metadata:
       annotations:
-        antalos.net/config-revision: subscription-wildcards-v2
+        antalos.net/config-revision: subscription-models-v1
       labels:
         app.kubernetes.io/name: litellm-chatgpt
     spec:

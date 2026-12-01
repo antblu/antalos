@@ -61,13 +61,31 @@ data:
           model: openai/chatgpt-subscription
           api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
           api_key: os.environ/LITELLM_MASTER_KEY
-      - model_name: chatgpt/gpt-6.1-sol
+      - model_name: chatgpt/gpt-6.2-sol
         model_info:
           mode: responses
           team_id: chatgpt-subscription
-          team_public_model_name: chatgpt/gpt-6.1-sol
+          team_public_model_name: chatgpt/gpt-6.2-sol
         litellm_params:
-          model: openai/chatgpt/gpt-6.1-sol
+          model: openai/chatgpt/gpt-6.2-sol
+          api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
+          api_key: os.environ/LITELLM_MASTER_KEY
+      - model_name: chatgpt/gpt-6.1-terra
+        model_info:
+          mode: responses
+          team_id: chatgpt-subscription
+          team_public_model_name: chatgpt/gpt-6.1-terra
+        litellm_params:
+          model: openai/chatgpt/gpt-6.1-terra
+          api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
+          api_key: os.environ/LITELLM_MASTER_KEY
+      - model_name: chatgpt/gpt-6.2-astra
+        model_info:
+          mode: responses
+          team_id: chatgpt-subscription
+          team_public_model_name: chatgpt/gpt-6.2-astra
+        litellm_params:
+          model: openai/chatgpt/gpt-6.2-astra
           api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
           api_key: os.environ/LITELLM_MASTER_KEY
       - model_name: chatgpt/gpt-6-luna
@@ -87,9 +105,12 @@ data:
     SUBSCRIPTION_TEAM = "chatgpt-subscription"
     SUBSCRIPTION_ALIASES = {
         "chatgpt-subscription",
-        "chatgpt/gpt-6.1-sol",
+        "chatgpt/gpt-6.2-sol",
+        "chatgpt/gpt-6.1-terra",
+        "chatgpt/gpt-6.2-astra",
         "chatgpt/gpt-6-luna",
     }
+    RETIRED_SOL_NAMES = {"chatgpt/gpt-6.1-sol", "subscription/gpt-6.1-sol"}
 
 
     SUBSCRIPTION_PREFIXES = ("subscription/gpt-", "subscription/codex-")
@@ -113,6 +134,8 @@ data:
                     registry.resolve(model, kind="alias"),
                     registry.resolve(model, kind="from_id"),
                 ))
+            if any(name in RETIRED_SOL_NAMES for name in model_names):
+                raise HTTPException(status_code=404, detail="Use GPT-6.2 Sol for subscription requests")
             if any(name and is_subscription_model(name) for name in model_names):
                 if user_api_key_dict.team_id != SUBSCRIPTION_TEAM:
                     raise HTTPException(status_code=403, detail="A ChatGPT subscription team key is required")
@@ -120,6 +143,7 @@ data:
             return data
 
         async def async_filter_listed_models(self, user_api_key_dict, model_names):
+            model_names = [name for name in model_names if name not in RETIRED_SOL_NAMES]
             if user_api_key_dict.team_id == SUBSCRIPTION_TEAM:
                 # The wildcard catalog is based on LiteLLM's static model map.
                 return [name for name in model_names if not name.startswith(SUBSCRIPTION_PREFIXES)]
