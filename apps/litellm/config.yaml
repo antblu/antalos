@@ -32,3 +32,25 @@ data:
         - prometheus_system
     router_settings:
       routing_strategy: simple-shuffle
+    model_list:
+      - model_name: chatgpt-subscription
+        model_info:
+          mode: responses
+        litellm_params:
+          model: openai/chatgpt-subscription
+          api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
+          api_key: os.environ/LITELLM_MASTER_KEY
+      - model_name: chatgpt/gpt-6.1-sol
+        model_info:
+          mode: responses
+        litellm_params:
+          model: openai/chatgpt/gpt-6.1-sol
+          api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
+          api_key: os.environ/LITELLM_MASTER_KEY
+      - model_name: chatgpt/gpt-6-luna
+        model_info:
+          mode: responses
+        litellm_params:
+          model: openai/chatgpt/gpt-6-luna
+          api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
+          api_key: os.environ/LITELLM_MASTER_KEY

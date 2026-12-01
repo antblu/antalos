@@ -1,0 +1,179 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-chatgpt-config
+  namespace: litellm
+  annotations:
+    argocd.argoproj.io/sync-wave: '-1'
+data:
+  config.yaml: |
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+    litellm_settings:
+      drop_params: true
+    model_list:
+      - model_name: chatgpt-subscription
+        model_info:
+          mode: responses
+        litellm_params:
+          model: chatgpt/gpt-6.1-sol
+      - model_name: chatgpt/gpt-6.1-sol
+        model_info:
+          mode: responses
+        litellm_params:
+          model: chatgpt/gpt-6.1-sol
+      - model_name: chatgpt/gpt-6-luna
+        model_info:
+          mode: responses
+        litellm_params:
+          model: chatgpt/gpt-6-luna
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-chatgpt
+  namespace: litellm
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: litellm-chatgpt
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: litellm-chatgpt
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1012
+        runAsGroup: 1012
+        fsGroup: 1012
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - ${TALOS_WORKER_LEFT}
+                      - ${TALOS_WORKER_RIGHT}
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        - name: chatgpt-token
+          image: ghcr.io/berriai/litellm:${LITELLM_IMAGE_TAG}
+          command:
+            - sh
+            - -ec
+            - |
+              if [ ! -f /tokens/chatgpt/auth.json ]; then
+                cp /secrets/chatgpt/auth.json /tokens/chatgpt/auth.json
+                chmod 600 /tokens/chatgpt/auth.json
+              fi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: chatgpt-secret
+              mountPath: /secrets/chatgpt
+              readOnly: true
+            - name: chatgpt-tokens
+              mountPath: /tokens/chatgpt
+      containers:
+        - name: litellm-chatgpt
+          image: ghcr.io/berriai/litellm:${LITELLM_IMAGE_TAG}
+          args:
+            - --config
+            - /etc/litellm/config.yaml
+            - --port
+            - '4000'
+            - --num_workers
+            - '1'
+          env:
+            - name: LITELLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-app
+                  key: master-key
+            - name: CHATGPT_TOKEN_DIR
+              value: /tokens/chatgpt
+            - name: CHATGPT_AUTH_FILE
+              value: auth.json
+            - name: LITELLM_LOG
+              value: INFO
+            - name: HOME
+              value: /tmp
+          ports:
+            - name: http
+              containerPort: 4000
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: '1'
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/litellm
+              readOnly: true
+            - name: chatgpt-tokens
+              mountPath: /tokens/chatgpt
+          startupProbe:
+            httpGet:
+              path: /health/liveliness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/liveliness
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: config
+          configMap:
+            name: litellm-chatgpt-config
+        - name: chatgpt-secret
+          secret:
+            secretName: litellm-chatgpt-auth
+        - name: chatgpt-tokens
+          persistentVolumeClaim:
+            claimName: litellm-chatgpt-tokens
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-chatgpt
+  namespace: litellm
+spec:
+  selector:
+    app.kubernetes.io/name: litellm-chatgpt
+  ports:
+    - name: http
+      port: 4000
+      targetPort: http

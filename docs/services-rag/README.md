@@ -59,9 +59,10 @@ Update the relevant records when the public site changes its prices, package sco
 
 | Example visitor question | Expected answer behavior |
 | --- | --- |
-| How much is one server? | Give the Standard planning range of $3,000 to $6,000 USD and explain that hosting and project-specific scope affect total cost. |
-| How much is a landing page or a multi-page business site? | Give the $900 Landing Page and $2,500 Business Website starting prices in USD. Explain the page scope and link to Web Development. |
-| What will I pay to build an online store? | Give the $5,000 Standard and $10,000 Custom starting prices in USD. Note that advanced projects can exceed $25,000 and explain the separate operating costs. |
+| How much is one server? | Give the Standard planning range of $2,000 to $3,750 USD and explain that hosting and project-specific scope affect total cost. |
+| How much is a landing page or a multi-page business site? | Give the $625 Landing Page and $2,500 Business Website starting prices in USD. Explain the page scope and link to Web Development. |
+| What will I pay to build an online store? | Give the $2,500 Standard and $10,000 Custom starting prices in USD. Note that advanced projects can exceed $25,000 and explain the separate operating costs. |
+| How much does it cost to set up one application? | Give the Simple planning range of $500 to $1,500 USD for a standalone application and explain when integration or validation calls for a higher tier. |
 | What does it cost to run a VPS each month? | Give the illustrative $30 to $300 USD monthly compute allowance and explain the additional workload costs. |
 | Can I compare my SaaS costs with self-hosting? | Link to the calculator and explain how to use the company’s own bills over one, three, or five years. |
 | Can I host this in my account and keep the code? | Confirm client control of the account and project code. Link to the handoff page. |

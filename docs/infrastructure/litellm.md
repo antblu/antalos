@@ -7,6 +7,11 @@ description: "LiteLLM gateway, model providers, and persistent access configurat
 
 Two anti-affined proxy replicas use `litellm-db`, a two-instance CloudNativePG cluster. Redis provides coordination and authentication caching through two persistent data members and three authenticated Sentinel voters, with the third voter on RTX. Clients discover the primary directly from Sentinel, avoiding a single Redis proxy endpoint. Separate CronJobs discover models from the llama.cpp and Speaches OpenAI-compatible endpoints and add missing deployments through LiteLLM's database-backed management API. Response caching is not enabled. One process runs per proxy pod.
 
+For the ChatGPT subscription (`chatgpt/`) provider, a dedicated single-replica internal proxy (`litellm-chatgpt`, `strategy: Recreate`, `--num_workers 1`) mounts a shared `ReadWriteMany` NFS PersistentVolumeClaim (`litellm-chatgpt-tokens`) at `/tokens/chatgpt`. Because LiteLLM's `chatgpt/` authenticator uses single-use OAuth refresh tokens without cross-process locking, isolating it to a single-replica, single-worker deployment prevents concurrent refresh-token race conditions while keeping the main two-replica `litellm` gateway HA for all other providers. The main `litellm` gateway routes `chatgpt-subscription`, `chatgpt/gpt-6.1-sol`, and `chatgpt/gpt-6-luna` to `http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1`, enforcing virtual keys, rate limits, and spend/request logging.
+
+> [!NOTE]
+> LiteLLM's `chatgpt/` provider uses OpenAI's Codex OAuth device-code flow against `https://chatgpt.com/backend-api/codex`. It is distinct from OpenAI's general-purpose *Sign in with ChatGPT* (`siwc`) integration and is not interchangeable with it.
+
 ## Components
 
 <figure class="architecture-diagram" aria-label="LiteLLM · component flow">
@@ -71,6 +76,8 @@ Keep Kubernetes resources in `apps/litellm/` and environment-specific inputs in 
 - [`app.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/app.yaml)
 - [`availability.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/availability.yaml)
 - [`certificate.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/certificate.yaml)
+- [`chatgpt-auth-secret.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/chatgpt-auth-secret.yaml)
+- [`chatgpt-proxy.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/chatgpt-proxy.yaml)
 - [`config.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/config.yaml)
 - [`database.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/database.yaml)
 - [`deployment.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/deployment.yaml)
@@ -78,6 +85,7 @@ Keep Kubernetes resources in `apps/litellm/` and environment-specific inputs in 
 - [`model-discovery.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/model-discovery.yaml)
 - [`redis.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/redis.yaml)
 - [`secrets.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/secrets.yaml)
+- [`storage.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/storage.yaml)
 
 ## Related guides
 

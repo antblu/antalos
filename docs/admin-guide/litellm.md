@@ -9,9 +9,9 @@ Use `apps/litellm/` with the [shared deployment workflow](/admin-guide/deploy-an
 
 ## 1. Prepare dependencies and inputs
 
-1. Prepare CNPG, OpenEBS, ingress, and capacity for the RTX Sentinel. Set `LITELLM_*` variables.
+1. Prepare CNPG, OpenEBS, NFS CSI (`LITELLM_NFS_SHARE` owned by `1012:1012`), ingress, and capacity for the RTX Sentinel. Set `LITELLM_*` variables.
 
-2. Reseal `litellm-db-app`, `litellm-app`, `litellm-redis`, and `litellm-model-discovery`. The discovery Secret contains the API key used to read the configured OpenAI-compatible endpoint. Keep the master key restricted to administration and preserve the salt key across upgrades.
+2. Reseal `litellm-db-app`, `litellm-app`, `litellm-redis`, `litellm-model-discovery`, and `litellm-chatgpt-auth`. The discovery Secret contains the API key used to read the configured OpenAI-compatible endpoint. Keep the master key restricted to administration and preserve the salt key across upgrades.
 
 3. Respect the sync waves: Secrets at -5, database at -3, Redis/config at -1, a single migration Sync hook at 1, proxies at 2, then model discovery at 3 and 4. Do not turn on concurrent schema migration in the proxies.
 
@@ -45,6 +45,44 @@ The checked-in deployment uses the credentials in `litellm-app` for its `/ui` ad
 
 4. Establish a PostgreSQL backup and restore procedure. Restart proxies after changing mounted startup configuration that is not dynamically reloaded.
 
+## 5. ChatGPT subscription authentication (`chatgpt/`)
+
+`litellm-chatgpt` runs as a single-replica (`Recreate`, `--num_workers 1`) deployment with `CHATGPT_TOKEN_DIR=/tokens/chatgpt` backed by the `litellm-chatgpt-tokens` NFS PVC (`1012:1012`). An initContainer seeds `/tokens/chatgpt/auth.json` from the `litellm-chatgpt-auth` Secret only when the file does not already exist on the PVC, preserving refreshed tokens across restarts and upgrades.
+
+### Initial authentication and manual reauthentication
+
+1. Authenticate locally using LiteLLM's native device-code authenticator and seal the resulting `auth.json` into `apps/litellm/chatgpt-auth-secret.yaml`:
+
+```bash
+# Initial auth (or use --seal-only if ~/.config/litellm/chatgpt/auth.json already exists)
+python3 apps/litellm/tools/auth-chatgpt.py
+
+# Manual reauthentication if authorization is revoked or refresh fails
+python3 apps/litellm/tools/auth-chatgpt.py --reauth
+```
+
+2. Commit and push `apps/litellm/chatgpt-auth-secret.yaml` for Argo CD reconciliation.
+3. After a manual reauthentication, clear the stale `auth.json` from the PVC and restart `litellm-chatgpt` so the initContainer seeds the new token:
+
+```bash
+python3 apps/litellm/tools/auth-chatgpt.py --seal-only --refresh-pod
+```
+
+### Virtual keys, rate limits, and API usage
+
+- In `/ui`, create a Virtual Key scoped to `chatgpt-subscription` (or `chatgpt/gpt-6.1-sol` / `chatgpt/gpt-6-luna`).
+- Configure **RPM** and **TPM** rate limits on the Virtual Key; do **not** rely on monetary budget limits, as subscription-backed models do not bill per-token API spend.
+- Configure clients with:
+  - `OPENAI_BASE_URL=https://litellm.antblu.net/v1`
+  - `OPENAI_API_KEY=<virtual-key>`
+  - `OPENAI_MODEL=chatgpt-subscription`
+- Run smoke tests with `OPENAI_API_KEY=<virtual-key> python3 apps/litellm/tools/test-chatgpt-api.py`.
+- **Provider notes:** The ChatGPT subscription backend rejects token-limit fields (`max_tokens`, `max_output_tokens`, `max_completion_tokens`) and `metadata` (LiteLLM strips them), requires `input` on `/v1/responses` to be a list of messages, and only serves models enabled for your ChatGPT plan (for example `gpt-6.1-sol` and `gpt-6-luna`).
+
+### Rollback
+
+To remove the ChatGPT subscription integration, remove `chatgpt-subscription`, `chatgpt/gpt-6.1-sol`, and `chatgpt/gpt-6-luna` from `apps/litellm/config.yaml`, delete `apps/litellm/chatgpt-proxy.yaml`, `apps/litellm/chatgpt-auth-secret.yaml`, and `apps/litellm/storage.yaml`, and let Argo CD prune the resources.
+
 ## Availability before maintenance
 
 **HA design for a single data-worker loss, conditional on healthy control-plane, Sentinel communication, and upstream providers.**
@@ -67,11 +105,15 @@ If rollout is blocked, inspect `litellm-migrations` before the proxy logs. A Red
 
 For discovery failures, inspect the latest Job created by `litellm-model-discovery` or `litellm-speaches-model-discovery`. The shared controller fails closed when an upstream response is malformed, when either endpoint is unavailable, or when the running LiteLLM OpenAPI schema no longer advertises `GET /v2/model/info` and `POST /model/new`. Existing LiteLLM models remain untouched. A model-name collision is intentionally treated as already managed; resolve the conflicting deployment manually if its route is wrong.
 
+For ChatGPT subscription errors (`ChatGPT refresh token failed, re-login required`, `Failed to write ChatGPT auth file`, or `There are no healthy deployments for this model`), inspect `deploy/litellm-chatgpt` logs, verify `/tokens/chatgpt/auth.json` is writable by UID `1012` on the NFS export, and reauthenticate with `python3 apps/litellm/tools/auth-chatgpt.py --reauth` followed by `--refresh-pod` after Argo CD reconciles the SealedSecret.
+
 ## Manifest and upstream reference
 
 - [`app.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/app.yaml)
 - [`availability.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/availability.yaml)
 - [`certificate.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/certificate.yaml)
+- [`chatgpt-auth-secret.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/chatgpt-auth-secret.yaml)
+- [`chatgpt-proxy.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/chatgpt-proxy.yaml)
 - [`config.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/config.yaml)
 - [`database.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/database.yaml)
 - [`deployment.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/deployment.yaml)
@@ -79,5 +121,6 @@ For discovery failures, inspect the latest Job created by `litellm-model-discove
 - [`model-discovery.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/model-discovery.yaml)
 - [`redis.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/redis.yaml)
 - [`secrets.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/secrets.yaml)
+- [`storage.yaml`](https://github.com/antblu/antalos/blob/main/apps/litellm/storage.yaml)
 
 [Official LiteLLM documentation](https://docs.litellm.ai/docs/).
