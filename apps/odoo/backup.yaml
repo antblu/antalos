@@ -16,6 +16,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
+      activeDeadlineSeconds: 7200
       template:
         metadata:
           labels:
@@ -72,9 +73,51 @@ spec:
                   mountPath: /opt/python
                 - name: addons
                   mountPath: /mnt/extra-addons
+            - name: dump-database
+              image: ghcr.io/cloudnative-pg/postgresql:${POSTGRES_IMAGE_TAG}
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  ha_ready="$(psql -tAc "SELECT value FROM ir_config_parameter WHERE key = 'antalos.odoo.ha_ready'")"
+                  if [ "$ha_ready" != "1" ]; then
+                    echo "HA initialization has not completed" >&2
+                    exit 1
+                  fi
+                  pg_dump --format=custom --no-owner --no-acl --file=/backup/database.dump
+              env:
+                - name: PGHOST
+                  value: odoo-db-rw.odoo.svc.cluster.local
+                - name: PGDATABASE
+                  value: ${ODOO_DATABASE_NAME}
+                - name: PGUSER
+                  value: ${ODOO_DATABASE_USERNAME}
+                - name: PGSSLMODE
+                  value: require
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: odoo-db
+                      key: password
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: '1'
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: backup-work
+                  mountPath: /backup
           containers:
             - name: backup
-              image: ${ODOO_BACKUP_IMAGE}
+              image: docker.io/library/python:${ODOO_ADDON_INSTALLER_IMAGE_TAG}
               command:
                 - python3
                 - -u
@@ -104,19 +147,8 @@ spec:
                   value: ${ODOO_S3_BACKUP_PREFIX}
                 - name: OCA_STORAGE_REVISION
                   value: ${ODOO_OCA_STORAGE_REVISION}
-                - name: PGHOST
-                  value: odoo-db-rw.odoo.svc.cluster.local
                 - name: PGDATABASE
                   value: ${ODOO_DATABASE_NAME}
-                - name: PGUSER
-                  value: ${ODOO_DATABASE_USERNAME}
-                - name: PGSSLMODE
-                  value: require
-                - name: PGPASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: odoo-db
-                      key: password
                 - name: OCA_SERVER_TOOLS_REVISION
                   value: ${ODOO_OCA_SERVER_TOOLS_REVISION}
               resources:
@@ -138,6 +170,9 @@ spec:
                 - name: python-dependencies
                   mountPath: /opt/python
                   readOnly: true
+                - name: backup-work
+                  mountPath: /backup
+                  readOnly: true
           volumes:
             - name: config
               configMap:
@@ -146,6 +181,9 @@ spec:
               emptyDir:
                 medium: ""
             - name: addons
+              emptyDir:
+                medium: ""
+            - name: backup-work
               emptyDir:
                 medium: ""
           serviceAccountName: default

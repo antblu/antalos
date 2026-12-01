@@ -225,11 +225,9 @@ data:
     import os
     import shutil
     import signal
-    import subprocess
     from datetime import datetime, timezone
 
     import s3fs
-    import psycopg2
 
 
     def interrupted(signum, frame):
@@ -248,32 +246,17 @@ data:
             'response_checksum_validation': 'when_required',
         },
     )
-    # Do not create a new-layout backup before the local-file migration commits.
-    with psycopg2.connect('') as connection:
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT value FROM ir_config_parameter WHERE key = 'antalos.odoo.ha_ready'")
-            if cursor.fetchone() != ('1',):
-                raise RuntimeError('HA initialization has not completed')
     bucket = os.environ['ODOO_S3_BUCKET']
     timestamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     root = bucket + '/' + os.environ['ODOO_S3_BACKUP_PREFIX'].strip('/') + '/' + timestamp
     attachments = bucket + '/' + os.environ['ODOO_S3_ATTACHMENT_PREFIX'].strip('/') + '/'
-    # pg_dump uses one MVCC snapshot. Attachment objects use versioned immutable
-    # names and GC is disabled: every object referenced by that snapshot remains
-    # available for the subsequent copy while serving traffic continues.
-    with fs.open(root + '/database.dump', 'wb', block_size=8 * 1024 * 1024) as destination:
-        process = subprocess.Popen([
-            'pg_dump', '--format=custom', '--no-owner', '--no-acl',
-        ], stdout=subprocess.PIPE)
-        try:
-            shutil.copyfileobj(process.stdout, destination, length=1024 * 1024)
-            if process.wait() != 0:
-                raise RuntimeError('PostgreSQL dump failed')
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-            process.stdout.close()
+    # The dump-database initContainer creates /backup/database.dump from one
+    # MVCC snapshot before this container starts. Attachment objects use
+    # versioned immutable names and GC is disabled, so every object referenced
+    # by that snapshot remains available for the subsequent copy.
+    with open('/backup/database.dump', 'rb') as source:
+        with fs.open(root + '/database.dump', 'wb', block_size=8 * 1024 * 1024) as destination:
+            shutil.copyfileobj(source, destination, length=1024 * 1024)
     keys = fs.find(attachments)
     count = 0
     for key in keys:
