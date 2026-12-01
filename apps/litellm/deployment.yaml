@@ -18,6 +18,8 @@ spec:
       app.kubernetes.io/name: litellm
   template:
     metadata:
+      annotations:
+        antalos.net/config-revision: subscription-wildcards-v1
       labels:
         app.kubernetes.io/name: litellm
     spec:

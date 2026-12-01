@@ -12,6 +12,16 @@ data:
     litellm_settings:
       drop_params: true
     model_list:
+      - model_name: gpt-*
+        model_info:
+          mode: responses
+        litellm_params:
+          model: chatgpt/gpt-*
+      - model_name: codex-*
+        model_info:
+          mode: responses
+        litellm_params:
+          model: chatgpt/codex-*
       - model_name: chatgpt-subscription
         model_info:
           mode: responses
@@ -44,6 +54,8 @@ spec:
       app.kubernetes.io/name: litellm-chatgpt
   template:
     metadata:
+      annotations:
+        antalos.net/config-revision: subscription-wildcards-v1
       labels:
         app.kubernetes.io/name: litellm-chatgpt
     spec:

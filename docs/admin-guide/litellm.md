@@ -70,18 +70,30 @@ python3 apps/litellm/tools/auth-chatgpt.py --seal-only --refresh-pod
 
 ### Virtual keys, rate limits, and API usage
 
-- In `/ui`, create a Virtual Key scoped to `chatgpt-subscription` (or `chatgpt/gpt-6.1-sol` / `chatgpt/gpt-6-luna`).
-- Configure **RPM** and **TPM** rate limits on the Virtual Key; do **not** rely on monetary budget limits, as subscription-backed models do not bill per-token API spend.
-- Configure clients with:
-  - `OPENAI_BASE_URL=https://litellm.antblu.net/v1`
-  - `OPENAI_API_KEY=<virtual-key>`
-  - `OPENAI_MODEL=chatgpt-subscription`
-- Run smoke tests with `OPENAI_API_KEY=<virtual-key> python3 apps/litellm/tools/test-chatgpt-api.py`.
-- **Provider notes:** The ChatGPT subscription backend rejects token-limit fields (`max_tokens`, `max_output_tokens`, `max_completion_tokens`) and `metadata` (LiteLLM strips them), requires `input` on `/v1/responses` to be a list of messages, and only serves models enabled for your ChatGPT plan (for example `gpt-6.1-sol` and `gpt-6-luna`).
+The dedicated proxy uses the one saved OAuth login for these requests. Confirm that the account's terms and workspace settings allow that use before enabling it. For a personal subscription, keep access with the account holder. OpenAI documents per-user ChatGPT authorization for its Sign in with ChatGPT integration and user credential forwarding for managed Codex gateways. [OpenAI Terms of Use](https://openai.com/policies/row-terms-of-use/) · [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) · [Codex gateway authentication](https://learn.chatgpt.com/docs/enterprise/connect-to-a-gateway)
+
+1. As a proxy administrator, create a team with `team_id: chatgpt-subscription` using `POST /team/new`. Give it the subscription routes it needs. Issue virtual keys for that team with the same or a narrower Models selection and restrict team membership to authorized users. Existing subscription clients must use a key in this team. Keys outside the team are denied even if they have all-model access.
+2. For dynamic access, include `subscription/gpt-*` and `subscription/codex-*` as needed in the `models` field of `POST /key/generate`. For discovery, grant `chatgpt-subscription`, `chatgpt/gpt-6.1-sol`, or `chatgpt/gpt-6-luna` explicitly. Configure RPM and TPM on the virtual key to limit subscription use.
+3. Use `POST /v1/responses` with a message-list `input`. Pick a model available to the linked ChatGPT account. An unavailable model or exhausted quota returns an error, with no paid-provider fallback.
+
+For a smoke test, port-forward the dedicated service with `kubectl -n litellm port-forward svc/litellm-chatgpt 14000:4000`. Load the dedicated proxy key into `LITELLM_CHATGPT_PROXY_KEY` and an authorized team key into `LITELLM_SUBSCRIPTION_KEY` using private credential access. Set `SUBSCRIPTION_MODEL` to a concrete model enabled for the account, such as `gpt-6.1-sol` if available, and use the same model on both paths.
+
+```bash
+smoke_responses() {
+  jq -n --arg model "$3" '{model: $model, input: [{role: "user", content: "Reply with exactly OK."}], stream: true}' |
+    curl --fail-with-body --silent --show-error --no-buffer "$1/responses" \
+      -H "Authorization: Bearer $2" -H 'Content-Type: application/json' --data-binary @-
+}
+
+smoke_responses http://127.0.0.1:14000/v1 "$LITELLM_CHATGPT_PROXY_KEY" "$SUBSCRIPTION_MODEL"
+smoke_responses https://litellm.antblu.net/v1 "$LITELLM_SUBSCRIPTION_KEY" "subscription/$SUBSCRIPTION_MODEL"
+```
+
+Check both streams for `response.completed` and verify the selected deployment in the gateway logs. Repeat the primary request with a key outside the team and expect HTTP 403.
 
 ### Rollback
 
-To remove the ChatGPT subscription integration, remove `chatgpt-subscription`, `chatgpt/gpt-6.1-sol`, and `chatgpt/gpt-6-luna` from `apps/litellm/config.yaml`, delete `apps/litellm/chatgpt-proxy.yaml`, `apps/litellm/chatgpt-auth-secret.yaml`, and `apps/litellm/storage.yaml`, and let Argo CD prune the resources.
+To roll back wildcard routing, revert the route and pod-template changes in Git and let Argo CD reconcile them. Keep the token claim and sealed OAuth credentials for the explicit aliases.
 
 ## Availability before maintenance
 

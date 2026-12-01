@@ -28,14 +28,35 @@ data:
       enable_redis_auth_cache: true
       callbacks:
         - prometheus
+        - subscription_policy.policy
       service_callback:
         - prometheus_system
     router_settings:
       routing_strategy: simple-shuffle
     model_list:
+      - model_name: subscription/gpt-*
+        model_info:
+          mode: responses
+          team_id: chatgpt-subscription
+          team_public_model_name: subscription/gpt-*
+        litellm_params:
+          model: openai/gpt-*
+          api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
+          api_key: os.environ/LITELLM_MASTER_KEY
+      - model_name: subscription/codex-*
+        model_info:
+          mode: responses
+          team_id: chatgpt-subscription
+          team_public_model_name: subscription/codex-*
+        litellm_params:
+          model: openai/codex-*
+          api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
+          api_key: os.environ/LITELLM_MASTER_KEY
       - model_name: chatgpt-subscription
         model_info:
           mode: responses
+          team_id: chatgpt-subscription
+          team_public_model_name: chatgpt-subscription
         litellm_params:
           model: openai/chatgpt-subscription
           api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
@@ -43,6 +64,8 @@ data:
       - model_name: chatgpt/gpt-6.1-sol
         model_info:
           mode: responses
+          team_id: chatgpt-subscription
+          team_public_model_name: chatgpt/gpt-6.1-sol
         litellm_params:
           model: openai/chatgpt/gpt-6.1-sol
           api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
@@ -50,7 +73,57 @@ data:
       - model_name: chatgpt/gpt-6-luna
         model_info:
           mode: responses
+          team_id: chatgpt-subscription
+          team_public_model_name: chatgpt/gpt-6-luna
         litellm_params:
           model: openai/chatgpt/gpt-6-luna
           api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
           api_key: os.environ/LITELLM_MASTER_KEY
+  subscription_policy.py: |
+    from fastapi import HTTPException
+    from litellm.integrations.custom_logger import CustomLogger
+
+
+    SUBSCRIPTION_TEAM = "chatgpt-subscription"
+    SUBSCRIPTION_ALIASES = {
+        "chatgpt-subscription",
+        "chatgpt/gpt-6.1-sol",
+        "chatgpt/gpt-6-luna",
+    }
+
+
+    SUBSCRIPTION_PREFIXES = ("subscription/gpt-", "subscription/codex-")
+
+
+    def is_subscription_model(model):
+        return model in SUBSCRIPTION_ALIASES or model.startswith(SUBSCRIPTION_PREFIXES)
+
+
+    class SubscriptionPolicy(CustomLogger):
+        async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+            from litellm.proxy.proxy_server import llm_router
+
+            model = data.get("model")
+            if not isinstance(model, str):
+                return data
+            model_names = [model]
+            if llm_router is not None:
+                registry = llm_router.registry()
+                model_names.extend((
+                    registry.resolve(model, kind="alias"),
+                    registry.resolve(model, kind="from_id"),
+                ))
+            if any(name and is_subscription_model(name) for name in model_names):
+                if user_api_key_dict.team_id != SUBSCRIPTION_TEAM:
+                    raise HTTPException(status_code=403, detail="A ChatGPT subscription team key is required")
+                data["disable_fallbacks"] = True
+            return data
+
+        async def async_filter_listed_models(self, user_api_key_dict, model_names):
+            if user_api_key_dict.team_id == SUBSCRIPTION_TEAM:
+                # The wildcard catalog is based on LiteLLM's static model map.
+                return [name for name in model_names if not name.startswith(SUBSCRIPTION_PREFIXES)]
+            return [name for name in model_names if not is_subscription_model(name)]
+
+
+    policy = SubscriptionPolicy()

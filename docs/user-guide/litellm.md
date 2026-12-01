@@ -21,6 +21,8 @@ Open [litellm.antblu.net](https://litellm.antblu.net) or use the address your ad
 
 4. Treat authentication failures, budget limits, and upstream availability as separate conditions. Record request identifiers when asking an administrator to investigate.
 
+For ChatGPT subscription access, ask for a subscription team key and call `/v1/responses` with `subscription/<model-id>`, where the ID begins with `gpt-` or `codex-` and is available to the linked account. The model picker shows explicitly configured subscription aliases. The linked account determines which additional IDs succeed.
+
 ## Get help
 
 Include the model alias, endpoint, time, and redacted error. A rejected key, an unavailable model, and an exhausted provider limit need different fixes. Do not share your API key.
