@@ -19,7 +19,7 @@ spec:
   template:
     metadata:
       annotations:
-        antalos.net/config-revision: subscription-models-v1
+        antalos.net/config-revision: subscription-key-grants-v1
       labels:
         app.kubernetes.io/name: litellm
     spec:

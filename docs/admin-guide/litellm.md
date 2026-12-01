@@ -72,11 +72,11 @@ python3 apps/litellm/tools/auth-chatgpt.py --seal-only --refresh-pod
 
 The dedicated proxy uses the one saved OAuth login for these requests. Confirm that the account's terms and workspace settings allow that use before enabling it. For a personal subscription, keep access with the account holder. OpenAI documents per-user ChatGPT authorization for its Sign in with ChatGPT integration and user credential forwarding for managed Codex gateways. [OpenAI Terms of Use](https://openai.com/policies/row-terms-of-use/) · [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) · [Codex gateway authentication](https://learn.chatgpt.com/docs/enterprise/connect-to-a-gateway)
 
-1. As a proxy administrator, create a team with `team_id: chatgpt-subscription` using `POST /team/new`. Give it the subscription routes it needs. Issue virtual keys for that team with the same or a narrower Models selection and restrict team membership to authorized users. Existing subscription clients must use a key in this team. Keys outside the team are denied even if they have all-model access.
-2. For dynamic access, include `subscription/gpt-*` and `subscription/codex-*` as needed in the `models` field of `POST /key/generate`. For discovery, choose between `chatgpt-subscription` (defaults to GPT-6.2 Sol), `chatgpt/gpt-6.2-sol`, `chatgpt/gpt-6.1-terra`, `chatgpt/gpt-6.2-astra`, and `chatgpt/gpt-6-luna`. Configure RPM and TPM on the virtual key to limit subscription use.
+1. As a proxy administrator, add the subscription aliases explicitly to an existing or new virtual key's **Models** selection. Keys with broad access such as **All Proxy Models** still require an explicit subscription grant. If the key has a team, its existing team permissions also apply.
+2. For dynamic access, include `subscription/gpt-*` and `subscription/codex-*` as needed in the `models` field of `POST /key/update` or `POST /key/generate`. For discovery, choose between `chatgpt-subscription` (defaults to GPT-6.2 Sol), `chatgpt/gpt-6.2-sol`, `chatgpt/gpt-6.1-terra`, `chatgpt/gpt-6.2-astra`, and `chatgpt/gpt-6-luna`. Configure RPM and TPM on the virtual key to limit subscription use.
 3. Use `POST /v1/responses` with a message-list `input`. The four explicit IDs are allowed by the gateway. Wildcards also accept numbered GPT or Codex models newer than 6.1, subject to the linked account's access. Other models at or below 6.1 and IDs without a recognized version are blocked. An unavailable model or exhausted quota returns an error, with no paid-provider fallback.
 
-For a smoke test, port-forward the dedicated service with `kubectl -n litellm port-forward svc/litellm-chatgpt 14000:4000`. Load the dedicated proxy key into `LITELLM_CHATGPT_PROXY_KEY` and an authorized team key into `LITELLM_SUBSCRIPTION_KEY` using private credential access. Set `SUBSCRIPTION_MODEL` to a concrete model enabled for the account, such as `gpt-6.2-sol` if available, and use the same model on both paths.
+For a smoke test, port-forward the dedicated service with `kubectl -n litellm port-forward svc/litellm-chatgpt 14000:4000`. Load the dedicated proxy key into `LITELLM_CHATGPT_PROXY_KEY` and a virtual key with the matching subscription wildcard grant into `LITELLM_SUBSCRIPTION_KEY` using private credential access. Set `SUBSCRIPTION_MODEL` to a concrete model enabled for the account, such as `gpt-6.2-sol` if available, and use the same model on both paths.
 
 ```bash
 smoke_responses() {
@@ -89,7 +89,7 @@ smoke_responses http://127.0.0.1:14000/v1 "$LITELLM_CHATGPT_PROXY_KEY" "$SUBSCRI
 smoke_responses https://litellm.antblu.net/v1 "$LITELLM_SUBSCRIPTION_KEY" "subscription/$SUBSCRIPTION_MODEL"
 ```
 
-Check both streams for `response.completed` and verify the selected deployment in the gateway logs. Repeat the primary request with a key outside the team and expect HTTP 403.
+Check both streams for `response.completed` and verify the selected deployment in the gateway logs. Repeat the primary request with a key without a subscription grant and expect HTTP 403.
 
 ### Rollback
 

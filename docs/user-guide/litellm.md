@@ -21,7 +21,7 @@ Open [litellm.antblu.net](https://litellm.antblu.net) or use the address your ad
 
 4. Treat authentication failures, budget limits, and upstream availability as separate conditions. Record request identifiers when asking an administrator to investigate.
 
-For ChatGPT subscription access, ask for a subscription team key and call `/v1/responses` with `subscription/<model-id>`. The model picker shows the configured aliases. The wildcard accepts those model IDs and numbered GPT or Codex models newer than 6.1, subject to the linked account's access.
+For ChatGPT subscription access, ask for an explicit subscription model grant on your virtual key and call `/v1/responses` with `subscription/<model-id>`. The model picker shows the configured aliases. The wildcard accepts those model IDs and numbered GPT or Codex models newer than 6.1, subject to the linked account's access.
 
 ## Get help
 
