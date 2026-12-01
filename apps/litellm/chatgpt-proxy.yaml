@@ -11,6 +11,8 @@ data:
       master_key: os.environ/LITELLM_MASTER_KEY
     litellm_settings:
       drop_params: true
+      callbacks:
+        - chatgpt_responses.native_stream
     model_list:
       - model_name: gpt-*
         model_info:
@@ -37,6 +39,29 @@ data:
           mode: responses
         litellm_params:
           model: chatgpt/gpt-6-luna
+  chatgpt_responses.py: |
+    from litellm.integrations.custom_logger import CustomLogger
+    from litellm.types.utils import CallTypes
+    from litellm.utils import supports_native_streaming
+
+
+    class NativeStream(CustomLogger):
+        async def async_pre_call_deployment_hook(self, kwargs, call_type):
+            model = kwargs.get("model")
+            if (
+                call_type == CallTypes.aresponses
+                and kwargs.get("stream") is True
+                and isinstance(model, str)
+                and model.startswith("chatgpt/")
+                and not supports_native_streaming(model.removeprefix("chatgpt/"), "chatgpt")
+            ):
+                # Keep streaming in the provider payload when LiteLLM lacks model metadata.
+                kwargs.pop("stream")
+                kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), "stream": True}
+            return kwargs
+
+
+    native_stream = NativeStream()
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -55,7 +80,7 @@ spec:
   template:
     metadata:
       annotations:
-        antalos.net/config-revision: subscription-wildcards-v1
+        antalos.net/config-revision: subscription-wildcards-v2
       labels:
         app.kubernetes.io/name: litellm-chatgpt
     spec:
