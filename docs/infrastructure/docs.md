@@ -5,13 +5,13 @@ description: "Starlight builds, GHCR images, NGINX replicas, and HTTPS delivery.
 
 <nav class="guide-switcher" aria-label="antalos documentation guide sections"><a href="/user-guide/docs/">Use</a><a href="/infrastructure/docs/">Architecture</a><a aria-current="page" href="/admin-guide/docs/">Operate</a></nav>
 
-Astro Starlight reads Markdown from `docs/` through `site/src/content.config.ts`. The static build is copied into an unprivileged NGINX image and published by GitHub Actions. Two stateless NGINX replicas serve the image on port 8080 behind a Kubernetes Service and Traefik. cert-manager manages `docs-tls`.
+Astro Starlight reads Markdown from `docs/` through `site/src/content.config.ts`. The static build is copied into an unprivileged NGINX image and published by GitHub Actions. Three stateless k3s NGINX replicas serve the image on port 8080. Talos Traefik reaches the k3s Service through the home HAProxy bridge. cert-manager manages `docs-tls`.
 
 ## Components
 
 <figure class="architecture-diagram" aria-label="antalos documentation · component flow">
 <div class="diagram-heading">antalos documentation · component flow</div>
-<ol class="diagram-flow" role="list"><li class="diagram-stage"><span class="diagram-label">Build</span><ul><li>docs/ + site/</li><li>Astro -> image in GHCR</li></ul></li><li class="diagram-stage"><span class="diagram-label">Delivery</span><ul><li>Argo CD -> Deployment</li><li>2 NGINX replicas</li></ul></li><li class="diagram-stage"><span class="diagram-label">Read</span><ul><li>Service <- Traefik HTTPS</li><li>Reader / static search index</li></ul></li></ol>
+<ol class="diagram-flow" role="list"><li class="diagram-stage"><span class="diagram-label">Build</span><ul><li>docs/ + site/</li><li>Astro -> image in GHCR</li></ul></li><li class="diagram-stage"><span class="diagram-label">Delivery</span><ul><li>k3s Deployment</li><li>3 NGINX replicas</li></ul></li><li class="diagram-stage"><span class="diagram-label">Read</span><ul><li>Service <- Traefik HTTPS</li><li>Reader / static search index</li></ul></li></ol>
 </figure>
 
 ## Data and recovery
@@ -28,32 +28,31 @@ The expected behavior assumes healthy replicas with the intended placement and r
 
 | Component | Declared layout | Mechanism |
 | --- | --- | --- |
-| NGINX | 2 stateless replicas; required host anti-affinity | The Service routes to ready copies of the same image. |
+| NGINX | 3 stateless k3s replicas; required host anti-affinity | The Service routes to ready copies of the same image. |
 | Persistent state | None in serving pods | Pages and search assets are reconstructed from Git and the built image. |
-| Eviction | PDB minimum 1 | A voluntary eviction should retain a healthy serving pod. |
-| Rollout | maxSurge 0; maxUnavailable 1 | Replaces one replica at a time within the two existing eligible worker slots. |
+| Eviction | PDB minimum 2 | A voluntary eviction should retain two healthy serving pods. |
+| Rollout | maxSurge 0; maxUnavailable 1 | Replaces one replica at a time within the three eligible k3s nodes. |
 
 ### Failover and recovery
 
-The surviving NGINX pod serves new requests after endpoint detection/routing converges. No database promotion or volume restoration is required. The failed node does not contain the only copy of the site source or published image.
+The surviving NGINX pods serve new requests after endpoint detection/routing converges. No database promotion or volume restoration is required. The failed node does not contain the only copy of the site source or published image.
 
 ### Failure scenarios
 
 | Failure | Expected behavior and remaining dependency |
 | --- | --- |
-| One main worker | One pod can continue serving. However, hard anti-affinity prevents the lost replica from simply joining the survivor on the same node; availability returns to full redundancy only when another eligible placement is available. |
-| RTX worker only | The app has no dedicated RTX dependency, but its ordinary pods do not automatically tolerate the quorum taint. Spare capacity on a tainted node is not automatically usable surge capacity. |
+| One k3s node | Two frontend replicas remain. The third replica waits for an eligible node. If the failed node also hosts a bridge, the remaining bridge must be reachable. |
 | A second failure before recovery | Check surviving endpoints and capacity before further maintenance. For replicated data or voting groups, check the remaining copies and quorum. |
 
-Losing the RTX Proxmox host takes down both its worker and control-plane VMs, including the default external API endpoint. Factor that dependency into [whole-host failure testing](/infrastructure/availability/#physical-hosts-and-the-api-endpoint).
+Both ingress entrypoints depend on the home HAProxy bridge VIP.
 
 ### Upgrades and voluntary maintenance
 
-The rollout frees one occupied worker slot before scheduling its replacement, avoiding the former third-slot surge requirement. A failed replacement leaves one old ready replica serving while operators inspect image pulls or readiness.
+The rollout frees one occupied slot before scheduling its replacement. A failed replacement leaves two old ready replicas serving while operators inspect image pulls or readiness.
 
 ### Availability limits
 
-Ingress, DNS, network, and API-driven endpoint updates remain shared dependencies. The shared website image-refresh CronJob polls GHCR every minute and triggers a rollout when the selected mutable tag changes digest. It uses a pod-template annotation rather than taking ownership of the image field. Registry or refresh-Job failure delays delivery while existing pods continue serving. The recorded digest is rollout intent; actual pod image IDs establish which image is running.
+Ingress, DNS, network, and API-driven endpoint updates remain shared dependencies. The k3s Deployment uses a digest-pinned GHCR image. Publish the image, update the pin in Git, then use the k3s operator workflow to roll it out. Check the running pod image IDs to verify the deployed image.
 
 ### Improving availability
 
@@ -63,7 +62,7 @@ See [platform availability](/infrastructure/availability/) for shared dependenci
 
 ## Configuration ownership
 
-Keep Kubernetes resources in `apps/docs/` and environment-specific inputs in `apps/variables.yaml`. Use the application’s backup procedure for any settings it stores in its database.
+Keep the serving workload in `k3s-apps/docs/` and its image pin in `k3s-apps/variables.yaml`. The Talos ingress and TLS resources remain in `apps/docs/`.
 
 - [`app.yaml`](https://github.com/antblu/antalos/blob/main/apps/docs/app.yaml)
 - [`certificate.yaml`](https://github.com/antblu/antalos/blob/main/apps/docs/certificate.yaml)

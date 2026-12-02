@@ -6,7 +6,7 @@ metadata:
   annotations:
     argocd.argoproj.io/tracking-id: k3s-littlelink:apps/Deployment:littlelink-pilot/littlelink
 spec:
-  replicas: 2
+  replicas: 3
   minReadySeconds: 5
   strategy:
     type: RollingUpdate
@@ -128,7 +128,7 @@ metadata:
   annotations:
     argocd.argoproj.io/tracking-id: k3s-littlelink:policy/PodDisruptionBudget:littlelink-pilot/littlelink
 spec:
-  minAvailable: 1
+  minAvailable: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: littlelink
