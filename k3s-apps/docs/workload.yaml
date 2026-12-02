@@ -6,6 +6,8 @@ metadata:
   labels:
     app.kubernetes.io/name: docs
     app.kubernetes.io/part-of: antalos
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-docs:apps/Deployment:docs/docs
 spec:
   replicas: 2
   strategy:
@@ -83,6 +85,8 @@ kind: PodDisruptionBudget
 metadata:
   name: docs
   namespace: docs
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-docs:policy/PodDisruptionBudget:docs/docs
 spec:
   minAvailable: 1
   selector:
@@ -96,7 +100,8 @@ metadata:
   namespace: docs
   labels:
     app.kubernetes.io/name: docs
-  annotations: null
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-docs:/Service:docs/docs
 spec:
   type: ClusterIP
   selector:

@@ -3,6 +3,8 @@ kind: ConfigMap
 metadata:
   name: bento-bridge-1
   namespace: bentopdf
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-bentopdf:/ConfigMap:bentopdf/bento-bridge-1
 data:
   nginx.conf: |
     worker_processes 1;
@@ -57,6 +59,7 @@ metadata:
   namespace: bentopdf
   annotations:
     argocd.argoproj.io/sync-wave: '1'
+    argocd.argoproj.io/tracking-id: k3s-bentopdf:apps/Deployment:bentopdf/bento-bridge-1
 spec:
   progressDeadlineSeconds: 600
   replicas: 1
@@ -123,6 +126,8 @@ kind: ConfigMap
 metadata:
   name: bento-bridge-2
   namespace: bentopdf
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-bentopdf:/ConfigMap:bentopdf/bento-bridge-2
 data:
   nginx.conf: |
     worker_processes 1;
@@ -177,6 +182,7 @@ metadata:
   namespace: bentopdf
   annotations:
     argocd.argoproj.io/sync-wave: '2'
+    argocd.argoproj.io/tracking-id: k3s-bentopdf:apps/Deployment:bentopdf/bento-bridge-2
 spec:
   progressDeadlineSeconds: 600
   replicas: 1

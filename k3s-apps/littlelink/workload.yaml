@@ -3,6 +3,8 @@ kind: Deployment
 metadata:
   name: littlelink
   namespace: littlelink-pilot
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-littlelink:apps/Deployment:littlelink-pilot/littlelink
 spec:
   replicas: 2
   minReadySeconds: 5
@@ -123,6 +125,8 @@ kind: PodDisruptionBudget
 metadata:
   name: littlelink
   namespace: littlelink-pilot
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-littlelink:policy/PodDisruptionBudget:littlelink-pilot/littlelink
 spec:
   minAvailable: 1
   selector:
@@ -134,6 +138,8 @@ kind: Service
 metadata:
   name: littlelink
   namespace: littlelink-pilot
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-littlelink:/Service:littlelink-pilot/littlelink
 spec:
   type: ClusterIP
   selector:

@@ -6,6 +6,8 @@ metadata:
   labels:
     app.kubernetes.io/name: bentopdf
     app.kubernetes.io/part-of: antalos
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-bentopdf:apps/Deployment:bentopdf/bentopdf
 spec:
   replicas: 2
   strategy:
@@ -84,6 +86,8 @@ kind: PodDisruptionBudget
 metadata:
   name: bentopdf
   namespace: bentopdf
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-bentopdf:policy/PodDisruptionBudget:bentopdf/bentopdf
 spec:
   minAvailable: 1
   selector:
@@ -97,6 +101,8 @@ metadata:
   namespace: bentopdf
   labels:
     app.kubernetes.io/name: bentopdf
+  annotations:
+    argocd.argoproj.io/tracking-id: k3s-bentopdf:/Service:bentopdf/bentopdf
 spec:
   type: ClusterIP
   selector:
