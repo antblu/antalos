@@ -43,6 +43,8 @@ The repository supplies the Generic OAuth role mapping (`grafana-admins` becomes
 
 3. Export durable dashboard changes into `apps/victoriametrics/` and define Grafana database backup and metrics/log retention policies.
 
+The **k3s Cluster** dashboard is provisioned by `apps/victoriametrics/k3s-dashboard.yaml`. It uses the VictoriaMetrics data source and filters Argo CD metrics to the k3s workload project and its registered cluster. Traefik queries cover both legacy and cutover routes. There is no direct k3s scrape in this configuration, so check node and control-plane state through the k3s API.
+
 ## Availability before maintenance
 
 **Mixed availability: Grafana and metrics have replicated designs; the current log storage is sharded, not redundantly copied.**

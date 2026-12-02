@@ -21,6 +21,12 @@ Open [grafana.antblu.net](https://grafana.antblu.net) or use the address your ad
 
 4. Use Explore for detailed metrics or logs when the dashboard does not answer the question. Record the query, time range, and affected resource when sharing findings.
 
+## Investigate k3s workloads
+
+Open **k3s Cluster** in Grafana to see Argo CD application health and sync status for BentoPDF, Docs, LittleLink, and Renovate. Compare Traefik request rates and HTTP 5xx responses on the legacy Talos routes and the k3s cutover routes. A BentoPDF redirect can indicate that the authentication gateway answered. Test the authenticated request to verify the application responds.
+
+The dashboard reports Argo CD and Talos Traefik metrics. For direct node, resource usage, or control-plane diagnostics, use the [k3s operating instructions](https://github.com/antblu/antalos/blob/main/k3s-apps/README.md) with the appropriate k3s kubeconfig.
+
 ## Get help
 
 Include the dashboard or query, time range, and missing metric or log stream. Check the freshness and coverage of the source you queried.
