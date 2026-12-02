@@ -88,6 +88,9 @@ server:
     annotations:
 controller:
   replicas: 2
+  env:
+    - name: ARGOCD_CLUSTER_CACHE_LIST_SEMAPHORE
+      value: "4"
   # The chart's controller Deployment does not render deploymentStrategy.
   # Prefer separate workers while allowing a replacement pod during rollout.
   affinity:
