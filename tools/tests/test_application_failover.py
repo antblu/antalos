@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ApplicationRecovery(unittest.TestCase):
     def test_renovate_yields_capacity_to_application_recovery(self):
-        priority=yaml.safe_load((ROOT/'apps/renovate/priority-class.yaml').read_text())
-        cron=yaml.safe_load((ROOT/'apps/renovate/cronjob.yaml').read_text())
+        priority=yaml.safe_load((ROOT/'k3s-apps/renovate/bootstrap/priority-class.yaml').read_text())
+        cron=yaml.safe_load((ROOT/'k3s-apps/renovate/manifests/cronjob.yaml').read_text())
         self.assertLess(priority['value'],0)
         self.assertFalse(priority['globalDefault'])
         self.assertEqual(priority['preemptionPolicy'],'Never')

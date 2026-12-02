@@ -38,7 +38,7 @@ jobs:
       - name: Validate configuration and dependency coverage
         shell: bash
         run: |
-          renovate_tag="$(sed -n 's/^  RENOVATE_IMAGE_TAG: //p' apps/variables.yaml)"
+          renovate_tag="$(sed -n 's/^  RENOVATE_IMAGE_TAG: //p' k3s-apps/variables.yaml)"
           test -n "$renovate_tag"
           image="ghcr.io/renovatebot/renovate:$renovate_tag"
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace \

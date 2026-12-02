@@ -27,7 +27,7 @@ extraObjects:
             command: [sh, -ec]
             args:
               - |
-                for candidate in variables.yaml ../variables.yaml ../../apps/variables.yaml; do
+                for candidate in variables.yaml ../variables.yaml ../../variables.yaml ../../apps/variables.yaml; do
                   if [ -f "$candidate" ]; then
                     variables_file="$candidate"
                     break

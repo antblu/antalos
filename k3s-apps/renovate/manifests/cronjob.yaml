@@ -35,15 +35,8 @@ spec:
             fsGroup: 12021
             seccompProfile:
               type: RuntimeDefault
-          affinity:
-            nodeAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                nodeSelectorTerms:
-                  - matchExpressions:
-                      - key: node-role.kubernetes.io/control-plane
-                        operator: DoesNotExist
-                      - key: node-role.kubernetes.io/master
-                        operator: DoesNotExist
+          nodeSelector:
+            kubernetes.io/hostname: "${RENOVATE_NODE}"
           containers:
             - name: renovate
               image: ghcr.io/renovatebot/renovate:${RENOVATE_IMAGE_TAG}

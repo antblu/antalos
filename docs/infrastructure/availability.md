@@ -11,7 +11,7 @@ The service guides describe the failover you can expect from the manifests. Meas
 
 ## Which applications are HA?
 
-- **Non-HA scheduled jobs:** [Renovate](/infrastructure/renovate/) runs one stateless pod at a time on any eligible node. Interrupted scans retry or wait for the next schedule; there is no replicated running instance or persistent local data.
+- **Non-HA scheduled jobs:** [Renovate](/infrastructure/renovate/) runs one stateless pod at a time on its configured k3s node. Interrupted scans retry when that node recovers or wait for a later schedule.
 
 - **HA serving tiers:** the documentation site and BentoPDF use interchangeable stateless replicas. Traefik has two serving proxies, and Rancher has a replicated management web tier. All four depend on shared network and control-plane paths.
 - **Replicated stateful designs:** LiteLLM, Grafana, and the VictoriaMetrics metrics tier include application/data redundancy and a client path to surviving members. They can have a failover interval and reduced durability/capacity during degradation. Check the whole-host and external dependencies for each service before planning maintenance.
@@ -258,7 +258,7 @@ The drill sequence is left worker loss and recovery, then right worker loss and 
 
 ## Quorum-worker capacity boundary
 
-RTX is reserved for its explicitly assigned voters and existing node infrastructure. General applications, identity processes, controllers, Redis client proxies and scheduled Renovate scans must not use it as overflow capacity. Argo Redis voters retain their existing three-domain placement; their client proxies have two replicas explicitly restricted to the general workers. Authentik reserves CPU/memory for each server and worker, rather than scheduling those processes as BestEffort.
+RTX is reserved for its explicitly assigned voters and existing node infrastructure. General applications, identity processes, controllers, and Redis client proxies must not use it as overflow capacity. Argo Redis voters retain their existing three-domain placement; their client proxies have two replicas explicitly restricted to the general workers. Authentik reserves CPU/memory for each server and worker, rather than scheduling those processes as BestEffort.
 
 After a general-worker loss, surviving application replicas continue serving where dependencies support it. A second anti-affined replica can remain Pending; that is preferable to overloading the quorum domain and losing election majorities. Recoverable singleton functions need spare CPU, memory and pod slots on the surviving general worker. Resource requests reserve capacity; they do not create it. No VM resizing or new storage capacity is implied by these manifest changes.
 
@@ -270,7 +270,7 @@ Talk and SuiteCRM messenger need spare requested memory on a surviving general w
 
 The October 28 worker test exposed a messenger replacement blocked by memory reservations after Talk moved. Stalwart's serving-pod memory request is 512Mi, with its 4Gi limit retained; the collected seven-day peak working set across its replicas was 157Mi. This releases 512Mi of reserved memory per general worker without adding RTX workloads. Recheck observed peaks and recovery headroom as workloads grow.
 
-Renovate jobs use the negative `renovate-batch` PriorityClass with `preemptionPolicy: Never`. Application pods at the default priority may preempt this batch workload when recovery needs its requested memory. Batch execution can retry or wait for restored capacity; it cannot preempt serving workloads. The memory gate counts this explicitly preemptible batch reservation as reclaimable for the two default-priority replacement processes. Existing running Jobs retain their original priority until replaced.
+Renovate's k3s Jobs use the negative `renovate-batch` PriorityClass with `preemptionPolicy: Never`. Default-priority k3s pods can preempt a Renovate pod when they need its capacity. The Talos memory gate still accounts for any remaining Talos Job using that class during the migration.
 
 SuiteCRM messenger uses sixty-second NotReady/unreachable tolerations, matching Talk's replacement timeout, so a lost worker does not impose the default five-minute eviction wait before restarting this consumer.
 

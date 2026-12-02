@@ -6,7 +6,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: '-1'
 spec:
-  description: Read-only drift reporting for web workloads on the vegas26 k3s cluster
+  description: Read-only drift reporting for workloads on the vegas26 k3s cluster
   sourceRepos:
     - https://github.com/antblu/antalos.git
   destinations:
@@ -16,6 +16,8 @@ spec:
       namespace: docs
     - server: https://rancher.antblu.net/k8s/clusters/c-m-qfpn2w8r
       namespace: littlelink-pilot
+    - server: https://rancher.antblu.net/k8s/clusters/c-m-qfpn2w8r
+      namespace: renovate
   namespaceResourceWhitelist:
     - group: ''
       kind: ConfigMap
@@ -23,6 +25,8 @@ spec:
       kind: Service
     - group: apps
       kind: Deployment
+    - group: batch
+      kind: CronJob
     - group: policy
       kind: PodDisruptionBudget
 ---

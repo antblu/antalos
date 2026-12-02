@@ -14,7 +14,7 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/^apps[/]variables[.]yaml$/",
+        "/^(apps|k3s-apps)[/]variables[.]yaml$/",
         "/^infrastructure[/].*[/]variables[.]yaml$/"
       ],
       "matchStrings": [
@@ -24,7 +24,7 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/^apps[/]variables[.]yaml$/",
+        "/^(apps|k3s-apps)[/]variables[.]yaml$/",
         "/^infrastructure[/].*[/]variables[.]yaml$/"
       ],
       "matchStrings": [

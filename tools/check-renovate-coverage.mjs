@@ -14,8 +14,9 @@ const read = (name) => fs.readFileSync(name, 'utf8');
 function walk(dir) {
   return execFileSync('git', ['-c', `safe.directory=${root}`, 'ls-files', '--cached', '--others', '--exclude-standard', '--', dir], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
 }
-const versionFiles = ['apps/variables.yaml', ...walk('infrastructure/ansible').filter((name) => name.endsWith('/variables.yaml'))];
+const versionFiles = ['apps/variables.yaml', 'k3s-apps/variables.yaml', ...walk('infrastructure/ansible').filter((name) => name.endsWith('/variables.yaml'))];
 const contracts = new Map([
+  ['K3S_DOCS_IMAGE_TAG', 'First-party documentation build selected by the operator'],
   ['NEXTCLOUD_SERVER_VERSION', 'Persisted Nextcloud config.php version, migrated with the server; not an independent release'],
   ['NEXTCLOUD_NFS_VERSION', 'NFS protocol selection'],
   ['CONTEXT_CHAT_APPAPI_VERSION', 'AppAPI protocol compatibility contract'],
@@ -55,7 +56,7 @@ for (const file of walk('apps').filter((name) => name.endsWith('/app.yaml'))) {
     assert(extracted.some((dep) => dep.datasource === 'helm' && dep.replaceString.includes(`${key}:`)), `${file}: untracked chart ${key}`);
   }
 }
-for (const file of [...walk('apps'), ...walk('infrastructure/ansible')]) {
+for (const file of [...walk('apps'), ...walk('k3s-apps'), ...walk('infrastructure/ansible')]) {
   if (file.endsWith('variables.yaml') || !/(?:\.ya?ml|Dockerfile(?:\.[^/]+)?)$/.test(file)) continue;
   for (const line of read(file).split('\n')) {
     if (/^\s*#/.test(line)) continue;
@@ -64,7 +65,7 @@ for (const file of [...walk('apps'), ...walk('infrastructure/ansible')]) {
       for (const match of image.matchAll(/\$\{([A-Z_]+)\}|\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g)) {
         const key = (match[1] ?? match[2]).toUpperCase();
         if (!definedKeys.has(key)) errors.push(`${file}: undefined image variable ${key}`);
-        else if (!key.endsWith('_REPOSITORY') && !trackedKeys.has(key)) errors.push(`${file}: image variable ${key} is not tracked`);
+        else if (!key.endsWith('_REPOSITORY') && !contracts.has(key) && !trackedKeys.has(key)) errors.push(`${file}: image variable ${key} is not tracked`);
       }
     }
     if (image && !image.includes('${') && !image.includes('{{') && !/^['"]{2}(?:\s|$)/.test(image)) {

@@ -1,22 +1,16 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: renovate
+  name: k3s-renovate
   namespace: argocd
 spec:
-  project: default
+  project: k3s-web
   source:
     repoURL: https://github.com/antblu/antalos.git
     targetRevision: main
-    path: apps/renovate
+    path: k3s-apps/renovate/manifests
     plugin:
       name: yaml-envsubst
   destination:
-    server: https://kubernetes.default.svc
+    name: vegas26-k3s-web
     namespace: renovate
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true

@@ -1,5 +1,7 @@
 variables:
+  # renovate: datasource=docker depName=ghcr.io/alam00000/bentopdf-simple
   BENTOPDF_IMAGE_TAG: 2.8.12
+  # renovate: datasource=docker depName=ghcr.io/timothystewart6/littlelink-server depType=floating
   LITTLELINK_IMAGE_TAG: latest
   LITTLELINK_HOST: links.antblu.net
   LITTLELINK_PROFILE_NAME: Anthony Bluemel
@@ -10,3 +12,11 @@ variables:
   LITTLELINK_LINKEDIN_URL: https://www.linkedin.com/in/antblu
   LITTLELINK_X_URL: https://x.com/anthonybluemel
   K3S_DOCS_IMAGE_TAG: k3s-7a11680f32d7-20261201143200@sha256:bdce7262a5d6a18214632b69e5cc4bbcc299b70e2194e5d3176965d4f8e4fee6
+  # renovate: datasource=helm depName=sealed-secrets registryUrl=https://bitnami.github.io/sealed-secrets
+  K3S_SEALED_SECRETS_CHART_VERSION: 2.22.0
+  # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
+  RENOVATE_IMAGE_TAG: 45
+  RENOVATE_SCHEDULE: "17 * * * *"
+  RENOVATE_NODE: vegas26-node-0
+  RENOVATE_GITHUB_APP_ID: "5033067"
+  RENOVATE_GITHUB_INSTALLATION_ID: "163769372"
