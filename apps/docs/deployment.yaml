@@ -106,30 +106,3 @@ spec:
       port: 80
       targetPort: http
       protocol: TCP
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: docs
-  namespace: docs
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: websecure,publichttps
-  labels:
-    app.kubernetes.io/name: docs
-spec:
-  ingressClassName: traefik
-  tls:
-    - hosts:
-        - ${DOCS_HOST}
-      secretName: docs-tls
-  rules:
-    - host: ${DOCS_HOST}
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: docs
-                port:
-                  name: http
