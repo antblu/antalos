@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: littlelink-k3s-bridge
+  namespace: littlelink
+spec:
+  ports:
+    - name: http
+      port: 18081
+      targetPort: 18081
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: littlelink-k3s-bridge
+  namespace: littlelink
+  labels:
+    endpointslice.kubernetes.io/managed-by: k3s-bridge.antblu.net
+    kubernetes.io/service-name: littlelink-k3s-bridge
+addressType: IPv4
+endpoints:
+  - addresses:
+      - ${K3S_HTTP_BRIDGE_VIP}
+    conditions:
+      ready: true
+ports:
+  - name: http
+    port: 18081
+    protocol: TCP
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: littlelink-k3s-cutover
+  namespace: littlelink
+spec:
+  entryPoints:
+    - websecure
+    - publichttps
+  routes:
+    - kind: Rule
+      match: Host(`${LITTLELINK_HOST}`) && PathPrefix(`/`)
+      priority: 1000
+      services:
+        - name: littlelink-k3s-bridge
+          port: 18081
+  tls:
+    secretName: littlelink-tls

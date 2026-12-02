@@ -4,7 +4,7 @@ metadata:
   name: littlelink
   namespace: littlelink
 spec:
-  replicas: 2
+  replicas: 0
   minReadySeconds: 5
   strategy:
     type: RollingUpdate

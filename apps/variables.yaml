@@ -275,6 +275,7 @@ variables:
   DOCS_HOST: docs.antblu.net
   BENTOPDF_HOST: pdf.antblu.net
   LITTLELINK_HOST: links.antblu.net
+  K3S_HTTP_BRIDGE_VIP: '10.40.0.20'
   LITTLELINK_PROFILE_NAME: Anthony Bluemel
   LITTLELINK_AVATAR_URL: https://github.com/antblu.png?size=256
   LITTLELINK_PORTFOLIO_URL: https://antblu.net
