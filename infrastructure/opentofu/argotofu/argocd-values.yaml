@@ -189,6 +189,7 @@ redis-ha:
     enabled: true
 configs:
   cm:
+    resource.respectRBAC: strict
     resource.exclusions: |
       - apiGroups:
           - coordination.k8s.io
