@@ -1,0 +1,51 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: k3s-web
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: '-1'
+spec:
+  description: Read-only drift reporting for web workloads on the vegas26 k3s cluster
+  sourceRepos:
+    - https://github.com/antblu/antalos.git
+  destinations:
+    - server: https://rancher.antblu.net/k8s/clusters/c-m-qfpn2w8r
+      namespace: bentopdf
+    - server: https://rancher.antblu.net/k8s/clusters/c-m-qfpn2w8r
+      namespace: docs
+    - server: https://rancher.antblu.net/k8s/clusters/c-m-qfpn2w8r
+      namespace: littlelink-pilot
+  namespaceResourceWhitelist:
+    - group: ''
+      kind: ConfigMap
+    - group: ''
+      kind: Service
+    - group: apps
+      kind: Deployment
+    - group: policy
+      kind: PodDisruptionBudget
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: k3s-apps
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/antblu/antalos.git
+    targetRevision: main
+    path: k3s-apps
+    plugin:
+      name: yaml-envsubst
+      env:
+        - name: RENDER_MODE
+          value: applications
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
