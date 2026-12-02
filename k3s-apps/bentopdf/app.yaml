@@ -14,3 +14,16 @@ spec:
   destination:
     name: vegas26-k3s-web
     namespace: bentopdf
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: bento-bridge-1
+      namespace: bentopdf
+      jsonPointers:
+        - /spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt
+    - group: apps
+      kind: Deployment
+      name: bento-bridge-2
+      namespace: bentopdf
+      jsonPointers:
+        - /spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt
