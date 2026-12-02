@@ -133,6 +133,9 @@ spec:
 
           worker:
             replicas: 2
+            podAnnotations:
+              # Run the startup reconciler after the scope mapping is updated.
+              config.antblu.net/access-control-revision: "1"
             resources:
               requests:
                 cpu: 100m

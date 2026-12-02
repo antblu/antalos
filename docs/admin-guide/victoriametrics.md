@@ -61,6 +61,8 @@ Read the target version’s release notes and record a recovery point before upg
 
 ## Troubleshooting
 
+If `vmstorage` exits with `OOMKilled`, check the Talos kernel log for a node-wide OOM before raising its container limit. The vmstorage cache budget is 45% of available process memory. After rolling out a cache change, compare working set, query latency, and ingestion errors on both replicas.
+
 For missing data, follow collection, ingestion, storage, then query layers. If Grafana works but a panel is empty, inspect the query labels and time range. If HPA resource metrics are missing, inspect metrics-server; Grafana’s historical metrics pipeline is a separate system.
 
 ## Manifest and upstream reference

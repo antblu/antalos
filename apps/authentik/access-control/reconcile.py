@@ -143,6 +143,9 @@ def reconcile():
             if isinstance(provider, OAuth2Provider):
                 if app.slug == 'argo-cd':
                     ensure_argocd_callback(provider, os.environ.get('ARGOCD_AUTH_HOST'))
+                    offline_access = ScopeMapping.objects.get(
+                        managed='goauthentik.io/providers/oauth2/scope-offline_access')
+                    provider.property_mappings.add(offline_access)
                 # Replace only this provider's profile mapping, retaining name,
                 # avatar, email and all other existing scopes. Effective groups
                 # are essential: the upstream default emits direct groups only.

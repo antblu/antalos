@@ -38,7 +38,6 @@ models:
       --cache-ram 0
       --ctx-checkpoints 0
       --n-gpu-layers all
-    concurrencyLimit: 1
     ttl: 0
 
   "unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL":
@@ -57,7 +56,6 @@ models:
       --ctx-checkpoints 0
       --flash-attn off
       --n-gpu-layers all
-    concurrencyLimit: 1
     ttl: 0
 
 

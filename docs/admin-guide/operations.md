@@ -20,6 +20,10 @@ Use current owner-managed pods to judge availability. Retained failed Jobs and h
 
 Before planned node maintenance, run `python3 tools/check-node-failover.py`. Resolve its blockers and follow the [node-failure rollout and remaining dependencies](/infrastructure/availability/#roll-out-the-node-failure-improvements). A passing gate alone does not authorize a shutdown or establish end-to-end HA.
 
+## Investigate node pressure
+
+Use Talos kernel logs to distinguish a node-wide OOM from a container hitting its limit. The API server uses a 2.5 GiB soft Go memory target. Apply changes to one control plane at a time and check that its API endpoint is ready before continuing. Compare API latency, CPU, and node available memory under normal traffic.
+
 ## Investigate one service
 
 Replace the namespace and pod placeholders with names from the platform overview.

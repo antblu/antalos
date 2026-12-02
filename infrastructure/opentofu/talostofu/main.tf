@@ -49,6 +49,13 @@ data "talos_machine_configuration" "controlplane" {
             image = "https://factory.talos.dev/image/ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515/v1.13.9/nocloud-amd64.raw.xz"
           }
         }
+        cluster = {
+          apiServer = {
+            env = {
+              GOMEMLIMIT = "2560MiB"
+            }
+          }
+        }
       })
     ],
     # Enable only after reserving this shared address outside DHCP.
@@ -129,6 +136,10 @@ data "talos_machine_configuration" "worker" {
               } : {
               extraArgs = {
                 "max-pods" = "130"
+              }
+              extraConfig = {
+                imageGCHighThresholdPercent = 75
+                imageGCLowThresholdPercent  = 65
               }
             }
 

@@ -33,6 +33,8 @@ Confirm the expected Git revision synced and the required workloads are ready. W
 
 Argo CD uses native OIDC with the Authentik issuer `/application/o/argo-cd/`; Dex is disabled. Create the matching Authentik provider, register the Argo HTTPS `/auth/callback` URI, and match the client ID in `apps/argocd/app.yaml`. The existing sealed `dex.authentik.clientSecret` key in `argocd-secret` is reused despite its historical name. Retain the provider signing key and include effective `groups` in the ID token through its `profile` mapping. Configure Argo RBAC deliberately; an authenticated identity is not automatically authorized to manage applications.
 
+Argo CD requests `offline_access` so it can renew an active browser session when the Authentik ID token expires. The Authentik worker adds the same scope mapping to the existing provider. After both Applications reconcile, start a fresh browser session, wait past the provider's token lifetime, and verify that the Applications page still loads with the expected permissions. See the [Authentik refresh token requirements](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/#refresh-token-grant).
+
 ### Migrate an existing Dex integration
 
 1. Publish and reconcile the CloudNativePG operator and Authentik changes first. Confirm two operator replicas on separate nodes and a healthy database primary/standby before planned maintenance. The worker's startup reconciler uses `ARGOCD_AUTH_HOST` to add the strict `/auth/callback` redirect to the existing provider, retaining its credentials and previous callbacks.

@@ -2,20 +2,19 @@
 
 - Run repository commands from the repository root unless a project guide says otherwise.
 - Kubernetes CLI: `/home/linuxbrew/.linuxbrew/bin/kubectl` (Homebrew-installed and not necessarily on `PATH`).
-- Cluster kubeconfig: `kubeconfig`.
-- For cluster commands, use `/home/linuxbrew/.linuxbrew/bin/kubectl --kubeconfig kubeconfig ...`.
+- Use `kubeconfig` for Talos and `~/.kube/k3s.yaml` for k3s. Pass the intended kubeconfig explicitly to `/home/linuxbrew/.linuxbrew/bin/kubectl`.
 - `kubeconfig`, `talosconfig`, OpenTofu state, private-key backups, decrypted secrets, and rendered cloud-init are sensitive local or recovery material. Do not expose or add them to public documentation.
 
 ## Configuration ownership
 
-- Kubernetes applications and their supporting resources live under `apps/<service>/` and are reconciled by Argo CD.
-- Shared, environment-specific Kubernetes application inputs live under the `variables:` key in `apps/variables.yaml`. This includes public hostnames and addresses, node names, Helm chart versions, container image tags, and provisioned volume sizes.
-- Keep Kubernetes deployment and application-build version pins in `apps/variables.yaml`; keep Debian workload pins in the owning Ansible project's `variables.yaml`. Add a supported Renovate annotation for each external workload version or image. See `docs/admin-guide/renovate.md` and `tools/check-renovate-coverage.mjs` for annotation formats and coverage rules. Native package, provider, and GitHub Action metadata must remain in the formats required by those tools.
+- Keep Talos application resources in `apps/<service>/` and k3s workload resources in `k3s-apps/<service>/`. Both trees use `antblu/antalos` as their source of truth.
+- Keep shared Kubernetes inputs under the `variables:` key in `apps/variables.yaml` for Talos and `k3s-apps/variables.yaml` for k3s. These inputs include hostnames, node names, chart versions, image tags, and volume sizes.
+- Keep deployment image and chart pins in the owning tree's `variables.yaml`, shared application-build pins in `apps/variables.yaml`, and Debian workload pins in the owning Ansible project's `variables.yaml`. Add a supported Renovate annotation for each external workload version or image. See `docs/admin-guide/renovate.md` and `tools/check-renovate-coverage.mjs` for annotation formats and coverage rules. Native package, provider, and GitHub Action metadata must remain in the formats required by those tools.
 - Talos and VM hardware/topology belong to the matching project under `infrastructure/opentofu/`.
 - Debian guest packages and workloads belong to the matching project under `infrastructure/ansible/`.
 - Home HAProxy guests are provisioned from `infrastructure/opentofu/haproxy/`; editing cloud-init does not update an existing guest automatically.
 - Azure edge configuration uses `infrastructure/azure/variables.yaml` and its separate ignored secret input. Do not put VM or Azure settings in `apps/variables.yaml`.
-- Documentation content lives in `docs/`; the Astro/Starlight implementation and navigation live in `site/`; `apps/docs/` deploys the built documentation image.
+- Keep documentation content in `docs/` and the Astro/Starlight implementation and navigation in `site/`. `k3s-apps/docs/` defines the documentation workload, and `apps/docs/` owns its Talos ingress.
 
 ## Infrastructure access
 
@@ -59,20 +58,22 @@ Make durable VM workload changes in the owning OpenTofu or Ansible project. Chan
 
 ## Argo CD rendering and application layout
 
-- `infrastructure/argocd/app-of-apps.yaml` is the root app-of-apps. In `RENDER_MODE=applications`, `yaml-envsubst` recursively discovers `app.yaml` files under `apps/`.
-- A service may use Helm sources, repository manifests, a local chart, or a combination of sources, but all resources dedicated to that service must stay within its one `apps/<service>/` tree. Shared operators have their own service directories.
+- `infrastructure/argocd/app-of-apps.yaml` defines the Talos root Application for `apps/`. `apps/k3s-web/app.yaml` registers the separate `k3s-apps` root Application and its AppProject. In `RENDER_MODE=applications`, `yaml-envsubst` discovers each service's `app.yaml` under the selected root.
+- Keep service resources with their owning cluster and service. BentoPDF, LittleLink, and Antalos Docs run from `k3s-apps/`. Their Talos ingress and bridge endpoint manifests stay under `apps/<service>/`. The phone bridge workloads live under `k3s-apps/bentopdf/`. Shared operators have their own service directories.
 - In normal manifest mode, `yaml-envsubst` recursively renders YAML while excluding files named `app.yaml`, `values.yaml`, and `variables.yaml`.
-- The renderer substitutes only placeholders declared in `apps/variables.yaml`. It deliberately preserves runtime shell variables and Argo CD references such as `$values`.
+- The renderer substitutes only placeholders declared in the variables file selected for the source tree. It deliberately preserves runtime shell variables and Argo CD references such as `$values`.
 - Put `${VARIABLE_NAME}` references only in sources that actually pass through `yaml-envsubst`. Argo `directory` sources and Helm `values.yaml` files do not receive that substitution pass.
-- Pass shared values needed by Helm through parameters or values in an env-substituted `app.yaml`. Do not hardcode application chart versions or container image tags under `apps/`.
-- Do not directly apply manifests containing unresolved `${...}` placeholders. Publish through the repository workflow and let Argo CD reconcile the branch declared by the Application.
-- Argo CD automated pruning and self-healing can revert live-only fixes. Update the owning source for durable repairs.
+- Pass shared values needed by Helm through parameters or values in an env-substituted `app.yaml`. Keep application chart versions and container image tags in the owning tree's `variables.yaml`.
+- Render `${...}` placeholders before applying manifests. For Talos, publish through the repository workflow and let Argo CD reconcile the branch declared by the Application. Update the owning source for durable repairs because automated pruning and self-healing can revert live-only fixes.
+- For k3s, keep Argo CD read-only and leave workload auto-sync, prune, and self-heal disabled. Argo CD compares `main` with live resources through Rancher. Apply workload changes using a separate authorized k3s operator kubeconfig.
+- For a k3s rollout, merge the Git change, review the rendered diff in Argo CD, and apply the rendered manifests from that revision. Verify workload readiness and confirm `Synced` and `Healthy` in Argo CD. For rollback, revert the Git change and apply the rendered revert. See [k3s operating instructions](k3s-apps/README.md).
 - Keep each application's database, cache, storage, migration, certificate, and sealed credential manifests in that application's directory. Nested `chart/` and `manifests/` directories are allowed when the Application sources select them.
 - Use `certificate.yaml` for service-owned TLS certificates and the `letsencrypt-prod` ClusterIssuer for trusted public TLS. A nested manifest source may keep that file in its selected manifest subdirectory.
 
 ## Secrets
 
-- Commit Kubernetes credentials only as `SealedSecret` resources in the consuming `apps/<service>/` tree. Preserve the exact Secret name, namespace, and key names expected by the workload.
+- Commit Kubernetes credentials only as `SealedSecret` resources in the owning service tree. Preserve the exact Secret name, namespace, and key names expected by the workload.
+- Store the Rancher credential for k3s drift checks in the Talos `argocd` namespace Secret `vegas26-k3s-web`. Limit it to read access in `bentopdf`, `docs`, and `littlelink-pilot`, with Secret access excluded. Rotate it before expiration and keep the token out of Git.
 - Use the controller name `sealed-secrets-controller` in namespace `sealed-secrets` when sealing credentials for this repository.
 - Preserve existing application encryption keys and integration credentials when restoring data; do not generate replacements unless rotation or a new installation is intended.
 - The root `sealed-secrets-priv-key.yaml` is ignored recovery/bootstrap material, not an application manifest and never a file to commit.

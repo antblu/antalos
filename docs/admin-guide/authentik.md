@@ -87,8 +87,9 @@ groups. Rerun after creating an application; discovery runs at worker startup,
 not continuously after every directory change.
 
 For Argo CD, `ARGOCD_AUTH_HOST` adds its native OIDC `/auth/callback` URI to the
-existing provider at worker startup. It preserves existing redirect URIs and
-client credentials. Reconcile this change and verify the new callback before
+existing provider at worker startup. The reconciler also attaches Authentik's
+`offline_access` scope mapping so Argo CD can renew browser sessions. It preserves
+existing redirect URIs and client credentials. Verify the new callback before
 switching Argo CD from Dex to native OIDC; see the [migration sequence](/admin-guide/argocd/#migrate-an-existing-dex-integration).
 Server and worker PDBs each retain one available pod during voluntary eviction.
 Both roles remain on the two general workers; they do not tolerate the quorum taint. Required hostname anti-affinity preserves separation. Check surviving-worker headroom rather than spilling identity processes onto RTX.

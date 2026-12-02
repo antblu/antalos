@@ -21,6 +21,8 @@ The OpenEBS application uses `openebs-local` without Mayastor replication. Each 
 
 The Talos configuration for `talos-worker-left` and `talos-worker-right` places the 96 GiB `EPHEMERAL` volume on a dedicated 100 GB virtual disk. OpenEBS local data stays on the original system disk. Changing this declaration does not move an already provisioned `EPHEMERAL` volume; that migration requires a worker maintenance operation and a verified backup. The RTX worker is not part of this disk layout.
 
+On both SE350 workers, kubelet starts removing unused container images at 75% runtime disk usage and aims for 65%. Check the `/var` mount for runtime space and `/var/mnt/openebs-local` for persistent data. These are separate filesystems.
+
 For an existing worker, verify an off-node VM backup and restore before wiping only the old `EPHEMERAL` system volume. Reboot and confirm that `EPHEMERAL` is 96 GiB on the new disk and `u-openebs-local` remains mounted from the original system disk with its PV directories. Wiping `EPHEMERAL` also removes cached container images; allow image pulls and application data members to recover before repeating maintenance on the other worker.
 
 A two-instance PostgreSQL cluster protects data through database replication and promotion. Redis data members use Redis replication; Sentinel voters decide roles. Obsidian's independent CouchDB servers use continuous database replication. Those mechanisms have different consistency and recovery behavior even though all can use local volumes.

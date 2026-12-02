@@ -42,6 +42,7 @@ spec:
                 replicaCount: 2
                 extraArgs:
                   dedup.minScrapeInterval: 30s
+                  memory.allowedPercent: "45"
                 affinity:
                   podAntiAffinity:
                     requiredDuringSchedulingIgnoredDuringExecution:
