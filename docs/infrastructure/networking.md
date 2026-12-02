@@ -17,6 +17,8 @@ Azure's backend addresses come from `infrastructure/azure/variables.yaml` and cu
 
 LAN and VPN clients use private DNS and TCP 443 to reach Traefik's `websecure` entrypoint. This includes the private application routes and the public sites' LAN/VPN routes. Public DNS can point to Azure's TCP 443 listener, where only routes explicitly attached to `publichttps` are reachable. The Azure-to-home connection uses TCP 9443 over the tailnet. Close any direct WAN paths to the private ingress, including router forwards and publicly routed IPv6.
 
+Docs and LittleLink use Talos `IngressRoute` resources on both HTTPS entrypoints. These routes forward to the home HAProxy bridge VIP and then to the k3s Services through the phone bridge. Keep a single route per hostname on each entrypoint. During a cutover, remove the old Ingress when its serving Deployment is retired. Verify that Traefik logs show the intended router and an upstream application response for both client paths.
+
 ## Know the addresses by role
 
 | Address or network | Role | Source |

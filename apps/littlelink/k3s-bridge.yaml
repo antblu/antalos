@@ -40,7 +40,7 @@ spec:
   routes:
   - kind: Rule
     match: Host(`${LITTLELINK_HOST}`) && PathPrefix(`/`)
-    priority: 1
+    priority: 1000
     services:
     - name: littlelink-k3s-bridge
       port: 18081

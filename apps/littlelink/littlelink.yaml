@@ -151,29 +151,3 @@ spec:
     - name: http
       port: 80
       targetPort: http
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: littlelink
-  namespace: littlelink
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: websecure,publichttps
-    traefik.ingress.kubernetes.io/router.tls: 'true'
-spec:
-  ingressClassName: traefik
-  tls:
-    - hosts:
-        - ${LITTLELINK_HOST}
-      secretName: littlelink-tls
-  rules:
-    - host: ${LITTLELINK_HOST}
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: littlelink
-                port:
-                  name: http
