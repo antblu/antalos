@@ -47,7 +47,7 @@ The checked-in deployment uses the credentials in `litellm-app` for its `/ui` ad
 
 ## 5. ChatGPT subscription authentication (`chatgpt/`)
 
-`litellm-chatgpt` runs as a single-replica (`Recreate`, `--num_workers 1`) deployment with `CHATGPT_TOKEN_DIR=/tokens/chatgpt` backed by the `litellm-chatgpt-tokens` NFS PVC (`1012:1012`). An initContainer seeds `/tokens/chatgpt/auth.json` from the `litellm-chatgpt-auth` Secret only when the file does not already exist on the PVC, preserving refreshed tokens across restarts and upgrades.
+`litellm-chatgpt` is a single-replica internal Responses adapter with a `Recreate` rollout. It mounts the `litellm-chatgpt-tokens` NFS PVC at `/tokens/chatgpt` as UID and GID `1012`. The adapter uses the Codex device-code login and requires room to create a temporary file beside `auth.json` for atomic refresh. It accepts up to four concurrent requests and bodies up to 4 MiB. An initContainer seeds `/tokens/chatgpt/auth.json` from the `litellm-chatgpt-auth` Secret only when the file does not already exist on the PVC, preserving refreshed tokens across restarts and upgrades.
 
 ### Initial authentication and manual reauthentication
 
@@ -70,13 +70,13 @@ python3 apps/litellm/tools/auth-chatgpt.py --seal-only --refresh-pod
 
 ### Virtual keys, rate limits, and API usage
 
-The dedicated proxy uses the one saved OAuth login for these requests. Confirm that the account's terms and workspace settings allow that use before enabling it. For a personal subscription, keep access with the account holder. OpenAI documents per-user ChatGPT authorization for its Sign in with ChatGPT integration and user credential forwarding for managed Codex gateways. [OpenAI Terms of Use](https://openai.com/policies/row-terms-of-use/) · [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) · [Codex gateway authentication](https://learn.chatgpt.com/docs/enterprise/connect-to-a-gateway)
+The adapter uses the one saved OAuth login for these requests. Confirm that the account's terms and workspace settings allow that use before enabling it. For a personal subscription, keep access with the account holder. OpenAI documents per-user ChatGPT authorization for its Sign in with ChatGPT integration and user credential forwarding for managed Codex gateways. [OpenAI Terms of Use](https://openai.com/policies/row-terms-of-use/) · [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) · [Codex gateway authentication](https://learn.chatgpt.com/docs/enterprise/connect-to-a-gateway)
 
 1. As a proxy administrator, add the subscription aliases explicitly to an existing or new virtual key's **Models** selection. Keys with broad access such as **All Proxy Models** still require an explicit subscription grant. If the key has a team, its existing team permissions also apply.
 2. For dynamic access, include `subscription/gpt-*` and `subscription/codex-*` as needed in the `models` field of `POST /key/update` or `POST /key/generate`. For discovery, choose between `chatgpt-subscription` (defaults to GPT-6.2 Sol), `chatgpt/gpt-6.2-sol`, `chatgpt/gpt-6.1-terra`, `chatgpt/gpt-6.2-astra`, and `chatgpt/gpt-6-luna`. Configure RPM and TPM on the virtual key to limit subscription use.
 3. Use `POST /v1/responses` with a message-list `input`. The four explicit IDs are allowed by the gateway. Wildcards also accept numbered GPT or Codex models newer than 6.1, subject to the linked account's access. Other models at or below 6.1 and IDs without a recognized version are blocked. An unavailable model or exhausted quota returns an error, with no paid-provider fallback.
 
-For a smoke test, port-forward the dedicated service with `kubectl -n litellm port-forward svc/litellm-chatgpt 14000:4000`. Load the dedicated proxy key into `LITELLM_CHATGPT_PROXY_KEY` and a virtual key with the matching subscription wildcard grant into `LITELLM_SUBSCRIPTION_KEY` using private credential access. Set `SUBSCRIPTION_MODEL` to a concrete model enabled for the account, such as `gpt-6.2-sol` if available, and use the same model on both paths.
+For a smoke test, port-forward the adapter with `/home/linuxbrew/.linuxbrew/bin/kubectl --kubeconfig kubeconfig -n litellm port-forward svc/litellm-chatgpt 14000:4000`. Load the internal adapter key into `LITELLM_CHATGPT_PROXY_KEY` and a virtual key with the matching subscription wildcard grant into `LITELLM_SUBSCRIPTION_KEY` using private credential access. Set `SUBSCRIPTION_MODEL` to a concrete model enabled for the account, such as `gpt-6.2-sol` if available, and use the same model on both paths.
 
 ```bash
 smoke_responses() {
@@ -93,7 +93,7 @@ Check both streams for `response.completed` and verify the selected deployment i
 
 ### Rollback
 
-To roll back wildcard routing, revert the route and pod-template changes in Git and let Argo CD reconcile them. Keep the token claim and sealed OAuth credentials for the explicit aliases.
+To restore the dedicated LiteLLM backend, revert the adapter change in Git and let Argo CD reconcile it. Preserve the token claim and sealed OAuth credentials across the rollout.
 
 ## Availability before maintenance
 
@@ -117,7 +117,9 @@ If rollout is blocked, inspect `litellm-migrations` before the proxy logs. A Red
 
 For discovery failures, inspect the latest Job created by `litellm-model-discovery` or `litellm-speaches-model-discovery`. The shared controller fails closed when an upstream response is malformed, when either endpoint is unavailable, or when the running LiteLLM OpenAPI schema no longer advertises `GET /v2/model/info` and `POST /model/new`. Existing LiteLLM models remain untouched. A model-name collision is intentionally treated as already managed; resolve the conflicting deployment manually if its route is wrong.
 
-For ChatGPT subscription errors (`ChatGPT refresh token failed, re-login required`, `Failed to write ChatGPT auth file`, or `There are no healthy deployments for this model`), inspect `deploy/litellm-chatgpt` logs, verify `/tokens/chatgpt/auth.json` is writable by UID `1012` on the NFS export, and reauthenticate with `python3 apps/litellm/tools/auth-chatgpt.py --reauth` followed by `--refresh-pod` after Argo CD reconciles the SealedSecret.
+If the gateway reports a connection failure to `litellm-chatgpt.litellm.svc.cluster.local:4000`, check the proxy pod's readiness, restart count, last termination reason, and the Service's EndpointSlice. An `OOMKilled` termination can leave the Service without a ready endpoint while the single replica restarts. The adapter requests `32Mi` of memory and has a `128Mi` limit. If OOM kills recur, compare startup and request-time memory usage with the container limit and worker capacity before adjusting the Deployment.
+
+If the adapter reports that the ChatGPT OAuth session is unavailable, inspect `deploy/litellm-chatgpt` logs, verify `/tokens/chatgpt/auth.json` and its parent directory are writable by UID `1012` on the NFS export, and reauthenticate with `python3 apps/litellm/tools/auth-chatgpt.py --reauth` followed by `--refresh-pod` after Argo CD reconciles the SealedSecret.
 
 ## Manifest and upstream reference
 

@@ -6,104 +6,234 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: '-1'
 data:
-  config.yaml: |
-    general_settings:
-      master_key: os.environ/LITELLM_MASTER_KEY
-    litellm_settings:
-      drop_params: true
-      callbacks:
-        - chatgpt_responses.native_stream
-    model_list:
-      - model_name: gpt-*
-        model_info:
-          mode: responses
-        litellm_params:
-          model: chatgpt/gpt-*
-      - model_name: codex-*
-        model_info:
-          mode: responses
-        litellm_params:
-          model: chatgpt/codex-*
-      - model_name: chatgpt-subscription
-        model_info:
-          mode: responses
-        litellm_params:
-          model: chatgpt/gpt-6.2-sol
-      - model_name: chatgpt/gpt-6.2-sol
-        model_info:
-          mode: responses
-        litellm_params:
-          model: chatgpt/gpt-6.2-sol
-      - model_name: chatgpt/gpt-6.1-terra
-        model_info:
-          mode: responses
-        litellm_params:
-          model: chatgpt/gpt-6.1-terra
-      - model_name: chatgpt/gpt-6.2-astra
-        model_info:
-          mode: responses
-        litellm_params:
-          model: chatgpt/gpt-6.2-astra
-      - model_name: chatgpt/gpt-6-luna
-        model_info:
-          mode: responses
-        litellm_params:
-          model: chatgpt/gpt-6-luna
-  chatgpt_responses.py: |
+  adapter.py: |
+    import base64
+    import hmac
+    import http.client
+    import json
+    import os
     import re
+    import tempfile
+    import threading
+    import time
+    from contextlib import closing
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from pathlib import Path
+    from uuid import uuid4
 
-    from fastapi import HTTPException
-    from litellm.integrations.custom_logger import CustomLogger
-    from litellm.types.utils import CallTypes
-    from litellm.utils import supports_native_streaming
-
-    DEFAULT_ALIAS = "chatgpt-subscription"
-    LISTED_MODELS = {"gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6-luna"}
+    AUTH_FILE = Path("/tokens/chatgpt/auth.json")
+    AUTH_LOCK = threading.Lock()
+    OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
+    MAX_BODY = 4 * 1024 * 1024
+    REQUEST_SLOTS = threading.BoundedSemaphore(4)
+    MODELS = {"gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6-luna"}
     VERSIONED_MODEL = re.compile(
         r"(?:gpt-|codex-(?:gpt-)?)([0-9]{1,4}(?:\.[0-9]{1,4})*)(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?"
     )
+    RESPONSE_FIELDS = {
+        "input", "instructions", "include", "tools", "tool_choice", "reasoning",
+        "previous_response_id", "truncation", "text", "max_output_tokens",
+    }
 
 
-    def allowed_subscription_model(name):
-        model = name.removeprefix("chatgpt/")
-        if name == DEFAULT_ALIAS or model in LISTED_MODELS:
-            return True
-        match = VERSIONED_MODEL.fullmatch(model)
-        if match is None:
-            return False
-        version = tuple(int(part) for part in match[1].split("."))
-        return (version + (0, 0))[:2] > (6, 1)
+    def model_slug(name):
+        if name == "chatgpt-subscription":
+            return "gpt-6.2-sol"
+        slug = name.removeprefix("chatgpt/")
+        if slug in MODELS:
+            return slug
+        match = VERSIONED_MODEL.fullmatch(slug)
+        if match:
+            version = tuple(map(int, match[1].split(".")))
+            if (version + (0, 0))[:2] > (6, 1):
+                return slug
+        return None
 
 
-    class NativeStream(CustomLogger):
-        async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
-            model = data.get("model")
-            if isinstance(model, str) and not allowed_subscription_model(model):
-                raise HTTPException(status_code=404, detail="This model is outside the subscription version policy")
-            return data
-
-        async def async_filter_listed_models(self, user_api_key_dict, model_names):
-            return [
-                name for name in model_names
-                if name == DEFAULT_ALIAS or (name.startswith("chatgpt/") and name.removeprefix("chatgpt/") in LISTED_MODELS)
-            ]
-
-        async def async_pre_call_deployment_hook(self, kwargs, call_type):
-            model = kwargs.get("model")
-            if (
-                call_type == CallTypes.aresponses
-                and kwargs.get("stream") is True
-                and isinstance(model, str)
-                and model.startswith("chatgpt/")
-                and not supports_native_streaming(model.removeprefix("chatgpt/"), "chatgpt")
-            ):
-                # Keep streaming in the provider payload when LiteLLM lacks model metadata.
-                kwargs.pop("stream")
-                kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), "stream": True}
-            return kwargs
+    def jwt_claims(token):
+        payload = token.split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
 
 
-    native_stream = NativeStream()
+    def refresh_session(session):
+        with closing(http.client.HTTPSConnection("auth.openai.com", timeout=30)) as connection:
+            connection.request("POST", "/oauth/token", json.dumps({
+                "client_id": OAUTH_CLIENT_ID,
+                "grant_type": "refresh_token",
+                "refresh_token": session["refresh_token"],
+                "scope": "openid profile email",
+            }), {"Content-Type": "application/json"})
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise ValueError("OAuth refresh rejected")
+                refreshed = json.load(response)
+        updated = {
+            **session,
+            "access_token": refreshed["access_token"],
+            "refresh_token": refreshed.get("refresh_token") or session["refresh_token"],
+            "id_token": refreshed.get("id_token") or session["id_token"],
+            "expires_at": jwt_claims(refreshed["access_token"])["exp"],
+        }
+        # Atomic replacement keeps the last complete record readable across restarts.
+        with tempfile.NamedTemporaryFile(mode="w", dir=AUTH_FILE.parent, delete=False) as temporary:
+            path = Path(temporary.name)
+            try:
+                json.dump(updated, temporary)
+                temporary.flush()
+                os.fsync(temporary.fileno())
+                path.replace(AUTH_FILE)
+            finally:
+                path.unlink(missing_ok=True)
+        return updated
+
+
+    def session_headers():
+        with AUTH_LOCK:
+            session = json.loads(AUTH_FILE.read_text())
+            expires_at = session.get("expires_at") or jwt_claims(session["access_token"])["exp"]
+            if expires_at <= time.time() + 60:
+                session = refresh_session(session)
+        claims = jwt_claims(session["id_token"]).get("https://api.openai.com/auth", {})
+        account = session.get("account_id") or claims.get("chatgpt_account_id")
+        headers = {
+            "Authorization": "Bearer " + session["access_token"],
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "originator": "codex_cli_rs",
+            "session_id": str(uuid4()),
+        }
+        if account:
+            headers["ChatGPT-Account-Id"] = account
+        return headers
+
+
+    def upstream_payload(data, model):
+        payload = {key: value for key, value in data.items() if key in RESPONSE_FIELDS and value is not None}
+        items = data.get("input")
+        if isinstance(items, str):
+            items = [{"role": "user", "content": items}]
+        if not isinstance(items, list):
+            raise ValueError("A Responses input string or array is required")
+        payload["input"] = [
+            {**item, "role": "developer"} if isinstance(item, dict) and item.get("role") == "system" else item
+            for item in items
+        ]
+        include = payload.get("include", [])
+        if not isinstance(include, list):
+            raise ValueError("include must be an array")
+        payload["include"] = list(dict.fromkeys([*include, "reasoning.encrypted_content"]))
+        payload.setdefault("instructions", "You are a helpful assistant.")
+        service_tier = data.get("service_tier")
+        if service_tier in ("default", "priority", "fast"):
+            payload["service_tier"] = "priority" if service_tier == "fast" else service_tier
+        payload.update(model=model, stream=True, store=False)
+        return payload
+
+
+    def completed_response(upstream):
+        output_items = {}
+        for line in upstream:
+            if not line.startswith(b"data:") or line[5:].strip() == b"[DONE]":
+                continue
+            event = json.loads(line[5:])
+            event_type = event.get("type")
+            if event_type == "response.output_item.done":
+                output_items[event["output_index"]] = event["item"]
+            elif event_type == "response.completed":
+                response = event["response"]
+                if not response.get("output") and output_items:
+                    response["output"] = [output_items[index] for index in sorted(output_items)]
+                return response
+            elif event_type in {"error", "response.failed", "response.incomplete"}:
+                break
+        raise ValueError("ChatGPT did not complete the response. Check model access and plan usage.")
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            self.request.settimeout(300)
+            super().setup()
+
+        def reply(self, status, payload):
+            body = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def error(self, status, message):
+            self.reply(status, {"error": {"message": message, "type": "subscription_error"}})
+
+        def do_GET(self):
+            if self.path not in {"/health/liveliness", "/health/readiness"}:
+                return self.error(404, "Endpoint not found")
+            if self.path.endswith("readiness") and not AUTH_FILE.is_file():
+                return self.error(503, "ChatGPT OAuth session is missing")
+            self.reply(200, {"status": "ok"})
+
+        def do_POST(self):
+            if self.path != "/v1/responses":
+                return self.error(404, "Endpoint not found")
+            expected = "Bearer " + os.environ["LITELLM_MASTER_KEY"]
+            supplied = self.headers.get("Authorization", "")
+            if not hmac.compare_digest(supplied.encode(), expected.encode()):
+                return self.error(401, "Invalid proxy key")
+            if not REQUEST_SLOTS.acquire(blocking=False):
+                return self.error(429, "ChatGPT subscription adapter is busy")
+            try:
+                self.handle_responses()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                REQUEST_SLOTS.release()
+
+        def handle_responses(self):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= MAX_BODY:
+                    return self.error(413, "Request body is empty or too large")
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict) or not isinstance(data.get("model"), str):
+                    return self.error(400, "A model name is required")
+                model = model_slug(data["model"])
+                if model is None:
+                    return self.error(404, "This model is outside the subscription version policy")
+                body = json.dumps(upstream_payload(data, model))
+            except (ValueError, TypeError):
+                return self.error(400, "Invalid Responses request")
+            try:
+                headers = session_headers()
+            except (OSError, ValueError, TypeError, KeyError, IndexError, http.client.HTTPException):
+                return self.error(503, "ChatGPT OAuth session unavailable. Check the token volume and reauthenticate if needed.")
+            try:
+                with closing(http.client.HTTPSConnection("chatgpt.com", timeout=300)) as connection:
+                    connection.request("POST", "/backend-api/codex/responses", body, headers)
+                    with connection.getresponse() as upstream:
+                        if upstream.status != 200:
+                            status = upstream.status if 400 <= upstream.status <= 599 else 502
+                            return self.error(status, "ChatGPT rejected the request. Check model access, plan usage, and sign-in.")
+                        if data.get("stream") is not True:
+                            return self.reply(200, completed_response(upstream))
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/event-stream")
+                        self.send_header("Cache-Control", "no-cache")
+                        self.end_headers()
+                        for line in upstream:
+                            self.wfile.write(line)
+                            self.wfile.flush()
+            except (OSError, ValueError, KeyError, http.client.HTTPException):
+                # Once SSE headers are sent, end the interrupted stream.
+                if not getattr(self, "response_started", False):
+                    self.error(502, "ChatGPT did not complete the upstream request")
+
+        def end_headers(self):
+            super().end_headers()
+            self.response_started = True
+
+
+    if __name__ == "__main__":
+        ThreadingHTTPServer(("0.0.0.0", 4000), Handler).serve_forever()
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -122,7 +252,7 @@ spec:
   template:
     metadata:
       annotations:
-        antalos.net/config-revision: subscription-models-v1
+        antalos.net/config-revision: subscription-adapter-v1
       labels:
         app.kubernetes.io/name: litellm-chatgpt
     spec:
@@ -147,14 +277,15 @@ spec:
       terminationGracePeriodSeconds: 60
       initContainers:
         - name: chatgpt-token
-          image: ghcr.io/berriai/litellm:${LITELLM_IMAGE_TAG}
+          image: python:${LITELLM_CHATGPT_PYTHON_IMAGE_TAG}
           command:
             - sh
             - -ec
             - |
               if [ ! -f /tokens/chatgpt/auth.json ]; then
-                cp /secrets/chatgpt/auth.json /tokens/chatgpt/auth.json
-                chmod 600 /tokens/chatgpt/auth.json
+                umask 077
+                cp /secrets/chatgpt/auth.json /tokens/chatgpt/auth.json.seed
+                mv /tokens/chatgpt/auth.json.seed /tokens/chatgpt/auth.json
               fi
           securityContext:
             allowPrivilegeEscalation: false
@@ -169,43 +300,33 @@ spec:
               mountPath: /tokens/chatgpt
       containers:
         - name: litellm-chatgpt
-          image: ghcr.io/berriai/litellm:${LITELLM_IMAGE_TAG}
-          args:
-            - --config
-            - /etc/litellm/config.yaml
-            - --port
-            - '4000'
-            - --num_workers
-            - '1'
+          image: python:${LITELLM_CHATGPT_PYTHON_IMAGE_TAG}
+          command:
+            - python
+            - -B
+            - /etc/litellm/adapter.py
           env:
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef:
                   name: litellm-app
                   key: master-key
-            - name: CHATGPT_TOKEN_DIR
-              value: /tokens/chatgpt
-            - name: CHATGPT_AUTH_FILE
-              value: auth.json
-            - name: LITELLM_LOG
-              value: INFO
-            - name: HOME
-              value: /tmp
           ports:
             - name: http
               containerPort: 4000
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
           resources:
             requests:
-              cpu: 100m
-              memory: 256Mi
+              cpu: 25m
+              memory: 32Mi
             limits:
               cpu: '1'
-              memory: 1Gi
+              memory: 128Mi
           volumeMounts:
             - name: config
               mountPath: /etc/litellm
