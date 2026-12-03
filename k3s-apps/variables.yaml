@@ -23,7 +23,8 @@ variables:
 
   # Stateful service migration. Activate after the Talos writer stops.
   UPTIME_KUMA_REPLICAS: 0
-  NODE_RED_REPLICAS: 0
+  NODE_RED_REPLICAS: 1
+  NODE_RED_NODE: vegas26-node-0
   K3S_BRIDGE_DNS_SERVICE_IP: 10.43.0.10
   K3S_PHONE_1_BRIDGE_SOURCE: 10.42.0.1
   K3S_PHONE_2_BRIDGE_SOURCE: 10.42.1.1

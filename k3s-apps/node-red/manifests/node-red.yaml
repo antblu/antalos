@@ -21,6 +21,8 @@ spec:
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
+      nodeSelector:
+        kubernetes.io/hostname: ${NODE_RED_NODE}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1007
