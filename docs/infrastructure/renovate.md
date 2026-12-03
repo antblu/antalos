@@ -15,7 +15,7 @@ A lost target node interrupts its current run. Kubernetes can retry within the J
 
 ## Authentication and storage
 
-The SealedSecret is encrypted for the k3s controller and scoped to `renovate/renovate-github-app`. Its PEM key is mounted read-only and used by `config.js` to obtain a fresh installation token. The token exists in process memory and expires after an hour. The Job deadline prevents a run from deliberately extending past that lifetime.
+The SealedSecret is encrypted for the k3s controller and scoped to `renovate/renovate-github-app`. Its PEM key is mounted read-only and used by `config.js` to obtain a fresh installation token. The token exists in process memory and expires after an hour. The Job deadline prevents a run from deliberately extending past that lifetime. The pod uses UID and GID 8000 for non-root network access on the Android-backed nodes. Verify that the UID is unassigned on a replacement phone and can resolve DNS and reach the GitHub API before changing placement.
 
 The pod runs as UID/GID 12021, has no Kubernetes API token, and drops Linux capabilities. `/tmp` uses an 8Gi `emptyDir`; other container-local files are ephemeral too. No persistent cache or shared filesystem is required. Outbound access to GitHub and dependency registries is required; no inbound endpoint is exposed.
 

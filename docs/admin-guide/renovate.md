@@ -120,6 +120,7 @@ For an immediate run, first ensure no scheduled or manual Job is active. Manual 
 ## Maintenance and failure handling
 
 - Placement follows `RENOVATE_NODE`. To move future runs to another eligible k3s node, change the input and apply the rendered CronJob. Existing Jobs keep their original pod template.
+- If config loading fails with `fetch failed`, probe DNS and HTTPS to `api.github.com` from the target phone using the Renovate image and UID 8000. The credential-free `GET /` endpoint is sufficient to check connectivity before testing GitHub App authentication.
 - GitHub App authentication failures: verify the private key belongs to the configured App, the installation remains active, and the App has the [upstream required permissions](https://docs.renovatebot.com/modules/platform/github/#running-as-a-github-app). Do not log keys, JWTs, or installation tokens.
 - Missing repositories: review installation access, archived/fork handling, and repository Renovate configuration. New repositories use the normal onboarding flow.
 - Failed or timed-out runs: inspect Job events and logs. Debug logging is enabled to expose repository-level failures such as lockfile errors. The Job permits one retry and has a total 50-minute deadline, below the one-hour installation-token lifetime. Increasing that deadline requires token-refresh support; split repository batches if runs outgrow the budget.
