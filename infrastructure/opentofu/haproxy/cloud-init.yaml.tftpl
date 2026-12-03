@@ -130,6 +130,16 @@ write_files:
 %{ endfor ~}
 
 %{ endfor ~}
+  - path: /etc/haproxy/k3s-automation.cfg
+    owner: root:root
+    permissions: "0644"
+    content: |
+      ${indent(6, chomp(k3s_automation_config))}
+  - path: /etc/init.d/haproxy-k3s-automation
+    owner: root:root
+    permissions: "0755"
+    content: |
+      ${indent(6, chomp(k3s_automation_service))}
 runcmd:
   - |
     sed -i '/^tty1::respawn:/s@.*@tty1::respawn:/sbin/getty -n -l /usr/local/sbin/console-autologin 38400 tty1@' /etc/inittab
@@ -149,4 +159,6 @@ runcmd:
   - |
     tailscale up --login-server=https://${headscale_hostname} --auth-key=file:/run/headscale-auth-key --advertise-routes=${ipv4_address}/32 --accept-dns=false
     rm -f /run/headscale-auth-key
+  - rc-update add haproxy-k3s-automation default
+  - rc-service haproxy-k3s-automation start
 final_message: Alpine HAProxy edge bootstrap completed after $UPTIME seconds

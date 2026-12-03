@@ -47,6 +47,12 @@ resource "proxmox_download_file" "cloud_init" {
       floating_ipv4_address = var.floating_ipv4_address
       network_prefix_length = var.network_prefix_length
       vrrp_priority         = each.value.vrrp_priority
+      k3s_automation_config = templatefile("${path.module}/k3s-automation.cfg.tftpl", {
+        guest_address = var.haproxy_vms[each.key].ipv4_address
+        vip_address   = var.floating_ipv4_address
+        phone_nodes   = var.k3s_automation_phone_nodes
+      })
+      k3s_automation_service = file("${path.module}/haproxy-k3s-automation.openrc")
     })
     file_name = "${each.value.name}-cloud-init.yaml"
   }

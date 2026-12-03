@@ -19,6 +19,8 @@ LAN and VPN clients use private DNS and TCP 443 to reach Traefik's `websecure` e
 
 Docs and LittleLink use Talos `IngressRoute` resources on both HTTPS entrypoints. These routes forward to the home HAProxy bridge VIP and then to the k3s Services through the phone bridge. Keep a single route per hostname on each entrypoint. During a cutover, remove the old Ingress when its serving Deployment is retired. Verify that Traefik logs show the intended router and an upstream application response for both client paths.
 
+Node-RED and Uptime Kuma use the separate private TCP listener on the home HAProxy VIP at port 18443. The listener accepts Talos LAN and pod sources, then passes TLS through to port 18081 on either phone. Traefik and the phone bridge verify each other's certificate for the automation routes. The existing HAProxy HTTP listener continues serving Docs, LittleLink, and BentoPDF on port 18081. The OpenTofu HAProxy project defines the TCP service for new guests. On existing guests, validate and start the separate OpenRC service one guest at a time and verify both listeners before proceeding.
+
 ## Know the addresses by role
 
 | Address or network | Role | Source |

@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+
+description="Private k3s automation TLS passthrough"
+command="/usr/sbin/haproxy"
+command_args="-db -f /etc/haproxy/k3s-automation.cfg"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+
+depend() {
+    need net tailscale
+}
+
+start_pre() {
+    "$command" -c -f /etc/haproxy/k3s-automation.cfg
+}

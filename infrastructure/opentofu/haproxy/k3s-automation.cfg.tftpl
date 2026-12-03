@@ -1,0 +1,22 @@
+global
+  maxconn 128
+
+defaults
+  mode tcp
+  timeout connect 3s
+  timeout client 6m
+  timeout server 6m
+
+frontend talos_k3s_automation
+  bind :18443
+  acl bridge_address dst ${guest_address} ${vip_address}
+  acl talos_source src 10.30.0.0/24 10.244.0.0/16
+  tcp-request connection reject unless bridge_address talos_source
+  default_backend k3s_automation_phones
+
+backend k3s_automation_phones
+  balance roundrobin
+  option tcp-check
+%{ for name, address in phone_nodes ~}
+  server ${name} ${address}:18081 check inter 2s fall 2 rise 2
+%{ endfor ~}

@@ -63,6 +63,15 @@ variable "floating_ipv4_address" {
   default     = "10.40.0.20"
 }
 
+variable "k3s_automation_phone_nodes" {
+  type        = map(string)
+  description = "Tailnet addresses of the two phones running the k3s ingress bridge"
+  default = {
+    phone1 = "100.64.0.2"
+    phone2 = "100.64.0.13"
+  }
+}
+
 variable "vm_cores" {
   type        = number
   description = "Number of vCPUs for each HAProxy VM"
