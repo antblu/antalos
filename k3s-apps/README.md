@@ -12,6 +12,8 @@ Keep the Rancher token in the `vegas26-k3s-web` cluster Secret in the Talos `arg
 
 Use three embedded-etcd servers for the control plane and three k3s agents for additional workload capacity. Run Flannel VXLAN over `tailscale0` on all six phones and enable Tailscale subnet-route acceptance. Use the same phone startup and policy-routing scripts across roles. Each phone has its own Tailscale address and Kubernetes node name. Set its pod source-routing rule from the PodCIDR Kubernetes assigns to that node.
 
+The control-plane nodes are `vegas26-0`, `vegas26-1`, and `vegas26-2`. The phone bridges run on `vegas26-1` and `vegas26-2`. After replacing a bridge node, check its assigned PodCIDR and update its bridge source address in `variables.yaml` if the address changed. That value configures both the bridge listener's upstream source binding and the application NetworkPolicies.
+
 When enrolling an agent, verify that it reaches the API over Tailscale, reports `Ready`, and can exchange pod traffic with an existing node in both directions. Check cluster DNS and Service routing from test pods before opening the node to workload scheduling. See [Vegas26 node requirements](../AGENTS.md#vegas26-k3s-phone-nodes).
 
 ## Workload placement and storage
