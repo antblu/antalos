@@ -288,9 +288,9 @@ variables:
   # renovate: datasource=docker depName=python
   UPTIME_KUMA_TALOS_PROBE_IMAGE_TAG: 3.15.2-alpine3.24
   UPTIME_KUMA_TALOS_PROBE_TARGETS: '35:ak-outpost-ldap-outpost.authentik.svc.cluster.local:389,36:cert-manager-webhook.cert-manager.svc.cluster.local:443,37:cnpg-webhook-service.cnpg-system.svc.cluster.local:443,38:crowdsec-appsec-service.crowdsec.svc.cluster.local:7422,39:crowdsec-service.crowdsec.svc.cluster.local:8080,40:headscale.headscale.svc.cluster.local:80,41:mariadb-operator-webhook.mariadb-system.svc.cluster.local:443,42:metallb-webhook-service.metallb-system.svc.cluster.local:443,43:metrics-server.metrics-server.svc.cluster.local:443,44:vlinsert-victoriametrics-vmks.monitoring.svc.cluster.local:9481,45:vlselect-victoriametrics-vmks.monitoring.svc.cluster.local:9471,46:vlstorage-victoriametrics-vmks.monitoring.svc.cluster.local:9491,47:vmagent-victoriametrics-vmks.monitoring.svc.cluster.local:8429,48:vmalert-victoriametrics-vmks.monitoring.svc.cluster.local:8080,49:vmalertmanager-victoriametrics-vmks.monitoring.svc.cluster.local:9093,50:vminsert-victoriametrics-vmks.monitoring.svc.cluster.local:8480,51:vmselect-victoriametrics-vmks.monitoring.svc.cluster.local:8481,52:vmstorage-victoriametrics-vmks.monitoring.svc.cluster.local:8482,54:nextcloud-context-chat-backend.nextcloud.svc.cluster.local:10034,55:nextcloud-notify-push.nextcloud.svc.cluster.local:7867,56:nextcloud-talk-nats.nextcloud.svc.cluster.local:4222,57:nextcloud-talk-recording.nextcloud.svc.cluster.local:1234,58:nextcloud-talk-turn-0.nextcloud.svc.cluster.local:3478,59:rustdesk-hbbr-0.rustdesk.svc.cluster.local:21117,60:rustdesk-hbbr-1.rustdesk.svc.cluster.local:21117,61:rustdesk-hbbs.rustdesk.svc.cluster.local:21115,62:sealed-secrets-controller.sealed-secrets.svc.cluster.local:8080'
-  UPTIME_KUMA_INGRESS_SERVICE: uptime-kuma
-  UPTIME_KUMA_INGRESS_SCHEME: http
-  UPTIME_KUMA_INGRESS_TRANSPORT: default@internal
+  UPTIME_KUMA_INGRESS_SERVICE: uptime-kuma-k3s-bridge
+  UPTIME_KUMA_INGRESS_SCHEME: https
+  UPTIME_KUMA_INGRESS_TRANSPORT: k3s-automation-bridge
   NODE_RED_INGRESS_SERVICE: node-red-k3s-bridge
   UPTIME_KUMA_REPLICAS: 0
   NODE_RED_REPLICAS: 0
