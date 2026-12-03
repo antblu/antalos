@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: uptime-kuma-nfs-check
+  namespace: uptime-kuma
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: uptime-kuma-nfs-check
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: uptime-kuma-nfs-check
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1006
+        runAsGroup: 1006
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/litestream/litestream:${LITESTREAM_IMAGE_TAG}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              test -r /backup/kuma.db
+              litestream restore -o /tmp/restored-kuma.db /app/data/kuma.db
+              test -s /tmp/restored-kuma.db
+              rm /tmp/restored-kuma.db
+              touch /tmp/check-passed
+              exec sleep infinity
+          readinessProbe:
+            exec:
+              command:
+                - test
+                - -f
+                - /tmp/check-passed
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: state
+              mountPath: /backup
+              readOnly: true
+            - name: litestream-config
+              mountPath: /etc/litestream.yml
+              subPath: litestream.yml
+              readOnly: true
+            - name: scratch
+              mountPath: /tmp
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: uptime-kuma-backup
+            readOnly: true
+        - name: litestream-config
+          configMap:
+            name: uptime-kuma-litestream
+        - name: scratch
+          emptyDir:
+            sizeLimit: ${UPTIME_KUMA_LOCAL_STORAGE_SIZE}

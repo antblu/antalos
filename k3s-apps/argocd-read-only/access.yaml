@@ -1,0 +1,144 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argocd-k3s-workload-read
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+      - services
+      - pods
+      - events
+      - endpoints
+      - persistentvolumeclaims
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - replicasets
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - batch
+    resources:
+      - cronjobs
+      - jobs
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - discovery.k8s.io
+    resources:
+      - endpointslices
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-k3s-workload-read
+  namespace: bentopdf
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-k3s-workload-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: u-argocd-k3s-web
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-k3s-workload-read
+  namespace: docs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-k3s-workload-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: u-argocd-k3s-web
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-k3s-workload-read
+  namespace: littlelink-pilot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-k3s-workload-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: u-argocd-k3s-web
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-k3s-workload-read
+  namespace: renovate
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-k3s-workload-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: u-argocd-k3s-web
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-k3s-workload-read
+  namespace: uptime-kuma
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-k3s-workload-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: u-argocd-k3s-web
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-k3s-workload-read
+  namespace: node-red
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argocd-k3s-workload-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: u-argocd-k3s-web
