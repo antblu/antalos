@@ -22,7 +22,8 @@ variables:
   RENOVATE_GITHUB_INSTALLATION_ID: "163769372"
 
   # Stateful service migration. Activate after the Talos writer stops.
-  UPTIME_KUMA_REPLICAS: 0
+  UPTIME_KUMA_REPLICAS: 1
+  UPTIME_KUMA_NODE: vegas26-node-0
   NODE_RED_REPLICAS: 1
   NODE_RED_NODE: vegas26-node-0
   K3S_BRIDGE_DNS_SERVICE_IP: 10.43.0.10

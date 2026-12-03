@@ -292,7 +292,7 @@ variables:
   UPTIME_KUMA_INGRESS_SCHEME: http
   UPTIME_KUMA_INGRESS_TRANSPORT: default@internal
   NODE_RED_INGRESS_SERVICE: node-red-k3s-bridge
-  UPTIME_KUMA_REPLICAS: 1
+  UPTIME_KUMA_REPLICAS: 0
   NODE_RED_REPLICAS: 0
   NODE_RED_HOST: flows.antblu.net
   NODE_RED_OIDC_ISSUER: https://auth.antblu.net/application/o/node-red/

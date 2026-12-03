@@ -24,6 +24,8 @@ spec:
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
+      nodeSelector:
+        kubernetes.io/hostname: ${UPTIME_KUMA_NODE}
       dnsPolicy: None
       dnsConfig:
         nameservers:
