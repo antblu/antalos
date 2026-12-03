@@ -5,7 +5,7 @@ description: Deploy the single Node-RED process and recover its NFS-backed data.
 
 <nav class="guide-switcher" aria-label="Node-RED guides"><a href="/user-guide/node-red/">Use</a><a href="/infrastructure/node-red/">Architecture</a><a aria-current="page" href="/admin-guide/node-red/">Operate</a></nav>
 
-The [k3s cutover procedure](https://github.com/antblu/antalos/tree/main/k3s-apps#uptime-kuma-and-node-red-cutover) covers the staged phone workload, preserved OIDC credentials, and single-writer handoff. Talos serves Node-RED until the authenticated phone bridge passes its end-to-end checks.
+The [k3s cutover procedure](https://github.com/antblu/antalos/tree/main/k3s-apps#uptime-kuma-and-node-red-cutover) covers the phone workload, preserved OIDC credentials, and single-writer handoff. Talos retains the ingress and forwards to the k3s writer through the mutually authenticated phone bridge.
 
 ## Deploy
 
