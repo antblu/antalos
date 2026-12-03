@@ -9,6 +9,7 @@ spec:
   schedule: "${RENOVATE_SCHEDULE}"
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
+  suspend: false
   startingDeadlineSeconds: 300
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
