@@ -24,6 +24,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
+      dnsPolicy: None
+      dnsConfig:
+        nameservers:
+          - ${UPTIME_KUMA_MONITOR_DNS_IP}
       hostAliases:
         - ip: ${UPTIME_KUMA_TALOS_PROBE_IP}
           hostnames:

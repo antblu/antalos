@@ -31,6 +31,7 @@ variables:
   UPTIME_KUMA_HOST: status.antblu.net
   UPTIME_KUMA_ADMIN_HOST: uptime.antblu.net
   UPTIME_KUMA_TALOS_PROBE_IP: 10.30.0.200
+  UPTIME_KUMA_MONITOR_DNS_IP: 10.20.0.1
   NODE_RED_HOST: flows.antblu.net
   NFS_SERVER: 10.30.0.5
   # renovate: datasource=docker depName=louislam/uptime-kuma

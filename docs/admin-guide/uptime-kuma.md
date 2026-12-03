@@ -28,7 +28,7 @@ After disabling Kuma authentication, Authentik's proxy provider and Traefik are 
 
 To retain a TCP check on a Talos-only Service after Kuma moves to k3s, register its monitor ID, Talos Service hostname, and TCP port in `UPTIME_KUMA_TALOS_PROBE_TARGETS` in `apps/variables.yaml`. The private HTTPS endpoint at `/talos-probe/<monitor-id>` opens and closes a TCP connection from Talos. It returns HTTP 200 when the connection succeeds and 503 when it fails. Set the existing Kuma monitor to HTTPS with the dedicated probe Basic Auth credential and accept only HTTP 200. Confirm the new monitor result while Kuma is still on Talos and preserve its ID so its history and notifications stay linked.
 
-The endpoint uses the administrator hostname on Traefik's `websecure` entrypoint. k3s Kuma resolves that hostname to the private Talos ingress address via `UPTIME_KUMA_TALOS_PROBE_IP`. Store the credential's hash as the Talos-sealed `uptime-kuma-talos-probe-auth` Secret, and keep the credential in Kuma's protected monitor settings. When rotating it, verify an authorized probe and a rejected request without credentials before resuming the affected checks.
+The endpoint uses the administrator hostname on Traefik's `websecure` entrypoint. k3s Kuma resolves that hostname to the private Talos ingress address via `UPTIME_KUMA_TALOS_PROBE_IP`. The Kuma pod also uses `UPTIME_KUMA_MONITOR_DNS_IP` for private and public monitor names. Store the credential's hash as the Talos-sealed `uptime-kuma-talos-probe-auth` Secret, and keep the credential in Kuma's protected monitor settings. When rotating it, verify an authorized probe and a rejected request without credentials before resuming the affected checks.
 
 | Probe goal | Interpretation |
 | --- | --- |
