@@ -17,16 +17,18 @@ variables:
   # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
   RENOVATE_IMAGE_TAG: 45
   RENOVATE_SCHEDULE: "17 * * * *"
-  RENOVATE_NODE: vegas26-node-0
+  RENOVATE_NODE: vegas26-0
   RENOVATE_GITHUB_APP_ID: "5033067"
   RENOVATE_GITHUB_INSTALLATION_ID: "163769372"
 
   # Stateful service migration. Activate after the Talos writer stops.
   UPTIME_KUMA_REPLICAS: 1
-  UPTIME_KUMA_NODE: vegas26-node-0
+  UPTIME_KUMA_NODE: vegas26-0
   NODE_RED_REPLICAS: 1
-  NODE_RED_NODE: vegas26-node-0
+  NODE_RED_NODE: vegas26-0
   K3S_BRIDGE_DNS_SERVICE_IP: 10.43.0.10
+  K3S_PHONE_1_BRIDGE_NODE: vegas26-1
+  K3S_PHONE_2_BRIDGE_NODE: vegas26-2
   K3S_PHONE_1_BRIDGE_SOURCE: 10.42.0.1
   K3S_PHONE_2_BRIDGE_SOURCE: 10.42.1.1
   UPTIME_KUMA_HOST: status.antblu.net

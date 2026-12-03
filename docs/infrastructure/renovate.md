@@ -9,7 +9,7 @@ Renovate runs on k3s as a **non-HA stateless CronJob**. The k3s operator creates
 
 ## Placement and availability
 
-The hostname selector uses `RENOVATE_NODE` and currently targets `vegas26-node-0`. The k3s operator installs the `renovate-batch` PriorityClass so serving workloads at default priority can reclaim capacity. Each pod requests 100m CPU, 512Mi memory, and 1Gi ephemeral storage. Limits are two CPUs, 2Gi memory, and 10Gi ephemeral storage.
+The hostname selector uses `RENOVATE_NODE` and targets `vegas26-0`. The k3s operator installs the `renovate-batch` PriorityClass so serving workloads at default priority can reclaim capacity. Each pod requests 100m CPU, 512Mi memory, and 1Gi ephemeral storage. Limits are two CPUs, 2Gi memory, and 10Gi ephemeral storage.
 
 A lost target node interrupts its current run. Kubernetes can retry within the Job's one-retry budget and 50-minute deadline once the node is schedulable again. An operator can change the node selector for future Jobs. GitHub stores durable branches, pull requests, and onboarding state. Each run rebuilds local clones and cache.
 
