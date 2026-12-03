@@ -18,11 +18,19 @@ spec:
       namespace: littlelink-pilot
     - server: https://rancher.antblu.net/k8s/clusters/c-m-qfpn2w8r
       namespace: renovate
+    - server: https://rancher.antblu.net/k8s/clusters/c-m-qfpn2w8r
+      namespace: uptime-kuma
+    - server: https://rancher.antblu.net/k8s/clusters/c-m-qfpn2w8r
+      namespace: node-red
   namespaceResourceWhitelist:
     - group: ''
       kind: ConfigMap
     - group: ''
       kind: Service
+    - group: ''
+      kind: PersistentVolumeClaim
+    - group: networking.k8s.io
+      kind: NetworkPolicy
     - group: apps
       kind: Deployment
     - group: batch

@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/name: uptime-kuma
     app.kubernetes.io/part-of: antalos
 spec:
-  replicas: 1
+  replicas: ${UPTIME_KUMA_REPLICAS}
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -222,7 +222,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: uptime-kuma
+                name: ${UPTIME_KUMA_INGRESS_SERVICE}
                 port:
                   name: http
 ---
@@ -277,7 +277,9 @@ spec:
         Path(`/icon.svg`) || Path(`/favicon.ico`))
       services:
         - kind: Service
-          name: uptime-kuma
+          name: ${UPTIME_KUMA_INGRESS_SERVICE}
           port: 80
+          scheme: ${UPTIME_KUMA_INGRESS_SCHEME}
+          serversTransport: ${UPTIME_KUMA_INGRESS_TRANSPORT}
   tls:
     secretName: uptime-kuma-tls

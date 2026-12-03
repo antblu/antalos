@@ -20,3 +20,39 @@ variables:
   RENOVATE_NODE: vegas26-node-0
   RENOVATE_GITHUB_APP_ID: "5033067"
   RENOVATE_GITHUB_INSTALLATION_ID: "163769372"
+
+  # Stateful service migration. Activate after the Talos writer stops.
+  UPTIME_KUMA_REPLICAS: 0
+  NODE_RED_REPLICAS: 0
+  K3S_BRIDGE_DNS_SERVICE_IP: 10.43.0.10
+  K3S_PHONE_1_BRIDGE_SOURCE: 10.42.0.1
+  K3S_PHONE_2_BRIDGE_SOURCE: 10.42.1.1
+  UPTIME_KUMA_HOST: status.antblu.net
+  UPTIME_KUMA_ADMIN_HOST: uptime.antblu.net
+  NODE_RED_HOST: flows.antblu.net
+  NFS_SERVER: 10.30.0.5
+  # renovate: datasource=docker depName=louislam/uptime-kuma
+  UPTIME_KUMA_IMAGE_TAG: 2.5.12-rootless
+  # renovate: datasource=docker depName=litestream/litestream
+  LITESTREAM_IMAGE_TAG: 0.5.18
+  # renovate: datasource=docker depName=nodered/node-red
+  NODE_RED_IMAGE_TAG: 5.0.10-24
+  NODE_RED_OIDC_ISSUER: https://auth.antblu.net/application/o/node-red/
+  NODE_RED_OIDC_AUTHORIZATION_URL: https://auth.antblu.net/application/o/authorize/
+  NODE_RED_OIDC_TOKEN_URL: https://auth.antblu.net/application/o/token/
+  NODE_RED_OIDC_USERINFO_URL: https://auth.antblu.net/application/o/userinfo/
+  NODE_RED_OIDC_CALLBACK_URL: https://flows.antblu.net/auth/strategy/callback
+  NODE_RED_OIDC_CLIENT_ID: WNLWs5zbw3HxT5jwVvmsoPu9eyHPZLuH71pZQwFk
+  NODE_RED_OIDC_STRATEGY_NAME: openidconnect
+  NODE_RED_OIDC_LOGIN_LABEL: Sign in with antID
+  NODE_RED_OIDC_SCOPES: profile,email
+  # renovate: datasource=npm depName=passport-openidconnect
+  NODE_RED_PASSPORT_OPENIDCONNECT_VERSION: 0.1.2
+  UPTIME_KUMA_NFS_SHARE: /mnt/nvme/uptimekuma_db
+  UPTIME_KUMA_NFS_STORAGE_SIZE: 5Gi
+  UPTIME_KUMA_LOCAL_STORAGE_SIZE: 5Gi
+  UPTIME_KUMA_TMP_STORAGE_SIZE: 128Mi
+  NODE_RED_NFS_SHARE: /mnt/nvme/node-red
+  NODE_RED_DATA_STORAGE_SIZE: 5Gi
+  # renovate: datasource=helm depName=csi-driver-nfs registryUrl=https://kubernetes-csi.github.io/csi-driver-nfs
+  K3S_NFS_DRIVER_CHART_VERSION: 4.13.6

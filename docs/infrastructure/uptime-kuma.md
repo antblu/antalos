@@ -30,6 +30,8 @@ The restore flags allow startup without a backup. After startup, check that Kuma
 
 The monitor is inside the same cluster it observes. Cluster, ingress, or external-storage failure can remove both the service and its monitoring view. An independent external monitor is required to observe those failures from outside this failure domain.
 
+The staging manifests in `k3s-apps/uptime-kuma/` prepare a single k3s writer using the same Litestream export. After cutover, Talos Traefik still terminates public TLS and enforces the Authentik and public status-page rules. It reaches k3s through a mutually authenticated phone bridge. The pod mounts status-page uploads from NFS separately from its restored SQLite database. Checks that use Talos cluster-local names need targets reachable from k3s.
+
 ## Ownership
 
 `apps/uptime-kuma/` declares the workload, storage, Litestream configuration, certificate, and two ingress paths. `UPTIME_KUMA_*` values belong in application variables. Monitors, notification targets, status-page definitions, and the disabled-auth setting are application state stored after deployment. The public root displays a status page only after an administrator publishes it and assigns `status.antblu.net` in Kuma's domain settings. The public path allowlist must be reviewed when Kuma changes its frontend or status API paths.

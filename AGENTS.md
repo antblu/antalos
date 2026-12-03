@@ -73,7 +73,7 @@ Make durable VM workload changes in the owning OpenTofu or Ansible project. Chan
 ## Secrets
 
 - Commit Kubernetes credentials only as `SealedSecret` resources in the owning service tree. Preserve the exact Secret name, namespace, and key names expected by the workload.
-- Store the Rancher credential for k3s drift checks in the Talos `argocd` namespace Secret `vegas26-k3s-web`. Limit it to read access in `bentopdf`, `docs`, `littlelink-pilot`, and `renovate`, with Secret access excluded. Rotate it before expiration and keep the token out of Git.
+- Store the Rancher credential for k3s drift checks in the Talos `argocd` namespace Secret `vegas26-k3s-web`. Limit it to read access in `bentopdf`, `docs`, `littlelink-pilot`, `renovate`, `uptime-kuma`, and `node-red`, with Secret access excluded. Rotate it before expiration and keep the token out of Git.
 - Use the controller name `sealed-secrets-controller` in namespace `sealed-secrets` when sealing credentials for this repository.
 - Preserve existing application encryption keys and integration credentials when restoring data; do not generate replacements unless rotation or a new installation is intended.
 - The root `sealed-secrets-priv-key.yaml` is ignored recovery/bootstrap material, not an application manifest and never a file to commit.

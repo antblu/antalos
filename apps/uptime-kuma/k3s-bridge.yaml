@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: uptime-kuma-k3s-bridge
+  namespace: uptime-kuma
+  annotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: https
+    traefik.ingress.kubernetes.io/service.serverstransport: uptime-kuma-k3s-automation-bridge@kubernetescrd
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: 18081
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: uptime-kuma-k3s-bridge
+  namespace: uptime-kuma
+  labels:
+    kubernetes.io/service-name: uptime-kuma-k3s-bridge
+    endpointslice.kubernetes.io/managed-by: k3s-bridge.antblu.net
+addressType: IPv4
+endpoints:
+  - addresses:
+      - ${K3S_HTTP_BRIDGE_VIP}
+    conditions:
+      ready: true
+ports:
+  - name: http
+    port: 18081
+    protocol: TCP
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: k3s-automation-bridge
+  namespace: uptime-kuma
+spec:
+  serverName: k3s-automation.internal
+  certificatesSecrets:
+    - k3s-automation-bridge-client
+  rootCAs:
+    - secret: k3s-automation-bridge-client

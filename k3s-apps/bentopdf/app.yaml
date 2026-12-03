@@ -8,7 +8,7 @@ spec:
   source:
     repoURL: https://github.com/antblu/antalos.git
     targetRevision: main
-    path: k3s-apps/bentopdf
+    path: k3s-apps/bentopdf/manifests
     plugin:
       name: yaml-envsubst
   destination:

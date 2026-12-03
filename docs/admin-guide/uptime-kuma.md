@@ -7,6 +7,8 @@ description: Deploy monitoring, configure useful checks, and retain the SQLite s
 
 Use `apps/uptime-kuma/` for the deployment and the [official wiki](https://github.com/louislam/uptime-kuma/wiki) for application configuration. The Kubernetes manifests create the server, not your monitor inventory.
 
+The [k3s cutover procedure](https://github.com/antblu/antalos/tree/main/k3s-apps#uptime-kuma-and-node-red-cutover) covers the staged phone workload, authenticated bridge, and recovery of both SQLite and status-page uploads. The staging revision continues to run the Talos writer.
+
 ## Deploy and configure
 
 1. Prepare the NFS backup export and permissions expected by `storage.yaml`; the pod uses UID/GID 1006.

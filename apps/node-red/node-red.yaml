@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/name: node-red
     app.kubernetes.io/part-of: antalos
 spec:
-  replicas: 1
+  replicas: ${NODE_RED_REPLICAS}
   strategy:
     type: Recreate
   selector:
@@ -183,6 +183,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: node-red
+                name: ${NODE_RED_INGRESS_SERVICE}
                 port:
                   name: http

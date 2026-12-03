@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uptime-kuma-backup
+  namespace: uptime-kuma
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: uptime-kuma-backup
+  resources:
+    requests:
+      storage: ${UPTIME_KUMA_NFS_STORAGE_SIZE}

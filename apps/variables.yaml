@@ -285,6 +285,12 @@ variables:
   HEADSCALE_HOST: vpn.antblu.net
   UPTIME_KUMA_HOST: status.antblu.net
   UPTIME_KUMA_ADMIN_HOST: uptime.antblu.net
+  UPTIME_KUMA_INGRESS_SERVICE: uptime-kuma
+  UPTIME_KUMA_INGRESS_SCHEME: http
+  UPTIME_KUMA_INGRESS_TRANSPORT: default@internal
+  NODE_RED_INGRESS_SERVICE: node-red
+  UPTIME_KUMA_REPLICAS: 1
+  NODE_RED_REPLICAS: 1
   NODE_RED_HOST: flows.antblu.net
   NODE_RED_OIDC_ISSUER: https://auth.antblu.net/application/o/node-red/
   NODE_RED_OIDC_AUTHORIZATION_URL: https://auth.antblu.net/application/o/authorize/

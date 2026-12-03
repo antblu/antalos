@@ -11,7 +11,29 @@ data:
     pid /tmp/nginx.pid;
     error_log /dev/stderr;
     events { worker_connections 128; }
+    stream {
+      map $ssl_preread_server_name $bridge_upstream {
+        k3s-automation.internal 127.0.0.1:18082;
+        default 127.0.0.1:18081;
+      }
+      server {
+        listen 100.64.0.2:18081;
+        allow 100.64.0.4;
+        allow 100.64.0.5;
+        deny all;
+        ssl_preread on;
+        proxy_protocol on;
+        proxy_pass $bridge_upstream;
+      }
+    }
     http {
+      set_real_ip_from 127.0.0.1;
+      real_ip_header proxy_protocol;
+      resolver ${K3S_BRIDGE_DNS_SERVICE_IP} valid=30s ipv6=off;
+      map $http_upgrade $connection_upgrade {
+        default upgrade;
+        "" close;
+      }
       access_log /dev/stdout;
       client_body_temp_path /tmp/client;
       proxy_temp_path /tmp/proxy;
@@ -19,7 +41,7 @@ data:
       uwsgi_temp_path /tmp/uwsgi;
       scgi_temp_path /tmp/scgi;
       server {
-        listen 100.64.0.2:18081;
+        listen 127.0.0.1:18081 proxy_protocol;
         allow 100.64.0.4;
         allow 100.64.0.5;
         deny all;
@@ -29,7 +51,7 @@ data:
         }
       }
       server {
-        listen 100.64.0.2:18081;
+        listen 127.0.0.1:18081 proxy_protocol;
         server_name links.antblu.net;
         allow 100.64.0.4;
         allow 100.64.0.5;
@@ -40,7 +62,7 @@ data:
         }
       }
       server {
-        listen 100.64.0.2:18081;
+        listen 127.0.0.1:18081 proxy_protocol;
         server_name docs.antblu.net;
         allow 100.64.0.4;
         allow 100.64.0.5;
@@ -48,6 +70,59 @@ data:
         location / {
           proxy_set_header Host $http_host;
           proxy_pass http://docs.docs.svc.cluster.local;
+        }
+      }
+      server {
+        listen 127.0.0.1:18082 ssl proxy_protocol default_server;
+        ssl_certificate /bridge-tls/tls.crt;
+        ssl_certificate_key /bridge-tls/tls.key;
+        ssl_client_certificate /bridge-tls/ca.crt;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        return 421;
+      }
+      server {
+        listen 127.0.0.1:18082 ssl proxy_protocol;
+        server_name ${UPTIME_KUMA_HOST} ${UPTIME_KUMA_ADMIN_HOST};
+        ssl_certificate /bridge-tls/tls.crt;
+        ssl_certificate_key /bridge-tls/tls.key;
+        ssl_client_certificate /bridge-tls/ca.crt;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        allow 100.64.0.4;
+        allow 100.64.0.5;
+        deny all;
+        location / {
+          set $automation_backend uptime-kuma.uptime-kuma.svc.cluster.local;
+          proxy_bind ${K3S_PHONE_1_BRIDGE_SOURCE};
+          proxy_http_version 1.1;
+          proxy_set_header Host $http_host;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
+          proxy_read_timeout 300s;
+          proxy_pass http://$automation_backend;
+        }
+      }
+      server {
+        listen 127.0.0.1:18082 ssl proxy_protocol;
+        server_name ${NODE_RED_HOST};
+        ssl_certificate /bridge-tls/tls.crt;
+        ssl_certificate_key /bridge-tls/tls.key;
+        ssl_client_certificate /bridge-tls/ca.crt;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        allow 100.64.0.4;
+        allow 100.64.0.5;
+        deny all;
+        location / {
+          set $automation_backend node-red.node-red.svc.cluster.local;
+          proxy_bind ${K3S_PHONE_1_BRIDGE_SOURCE};
+          proxy_http_version 1.1;
+          proxy_set_header Host $http_host;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
+          proxy_read_timeout 300s;
+          proxy_pass http://$automation_backend;
         }
       }
     }
@@ -71,7 +146,8 @@ spec:
     type: Recreate
   template:
     metadata:
-      annotations: {}
+      annotations:
+        antalos.net/bridge-config-revision: "2"
       labels:
         app: bento-bridge-1
     spec:
@@ -100,6 +176,9 @@ spec:
           terminationMessagePath: /dev/termination-log
           terminationMessagePolicy: File
           volumeMounts:
+            - mountPath: /bridge-tls
+              name: bridge-tls
+              readOnly: true
             - mountPath: /bridge
               name: config
               readOnly: true
@@ -116,6 +195,9 @@ spec:
           type: RuntimeDefault
       terminationGracePeriodSeconds: 30
       volumes:
+        - name: bridge-tls
+          secret:
+            secretName: k3s-automation-bridge-server
         - configMap:
             defaultMode: 420
             name: bento-bridge-1
@@ -134,7 +216,29 @@ data:
     pid /tmp/nginx.pid;
     error_log /dev/stderr;
     events { worker_connections 128; }
+    stream {
+      map $ssl_preread_server_name $bridge_upstream {
+        k3s-automation.internal 127.0.0.1:18082;
+        default 127.0.0.1:18081;
+      }
+      server {
+        listen 100.64.0.13:18081;
+        allow 100.64.0.4;
+        allow 100.64.0.5;
+        deny all;
+        ssl_preread on;
+        proxy_protocol on;
+        proxy_pass $bridge_upstream;
+      }
+    }
     http {
+      set_real_ip_from 127.0.0.1;
+      real_ip_header proxy_protocol;
+      resolver ${K3S_BRIDGE_DNS_SERVICE_IP} valid=30s ipv6=off;
+      map $http_upgrade $connection_upgrade {
+        default upgrade;
+        "" close;
+      }
       access_log /dev/stdout;
       client_body_temp_path /tmp/client;
       proxy_temp_path /tmp/proxy;
@@ -142,7 +246,7 @@ data:
       uwsgi_temp_path /tmp/uwsgi;
       scgi_temp_path /tmp/scgi;
       server {
-        listen 100.64.0.13:18081;
+        listen 127.0.0.1:18081 proxy_protocol;
         allow 100.64.0.4;
         allow 100.64.0.5;
         deny all;
@@ -152,7 +256,7 @@ data:
         }
       }
       server {
-        listen 100.64.0.13:18081;
+        listen 127.0.0.1:18081 proxy_protocol;
         server_name links.antblu.net;
         allow 100.64.0.4;
         allow 100.64.0.5;
@@ -163,7 +267,7 @@ data:
         }
       }
       server {
-        listen 100.64.0.13:18081;
+        listen 127.0.0.1:18081 proxy_protocol;
         server_name docs.antblu.net;
         allow 100.64.0.4;
         allow 100.64.0.5;
@@ -171,6 +275,59 @@ data:
         location / {
           proxy_set_header Host $http_host;
           proxy_pass http://docs.docs.svc.cluster.local;
+        }
+      }
+      server {
+        listen 127.0.0.1:18082 ssl proxy_protocol default_server;
+        ssl_certificate /bridge-tls/tls.crt;
+        ssl_certificate_key /bridge-tls/tls.key;
+        ssl_client_certificate /bridge-tls/ca.crt;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        return 421;
+      }
+      server {
+        listen 127.0.0.1:18082 ssl proxy_protocol;
+        server_name ${UPTIME_KUMA_HOST} ${UPTIME_KUMA_ADMIN_HOST};
+        ssl_certificate /bridge-tls/tls.crt;
+        ssl_certificate_key /bridge-tls/tls.key;
+        ssl_client_certificate /bridge-tls/ca.crt;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        allow 100.64.0.4;
+        allow 100.64.0.5;
+        deny all;
+        location / {
+          set $automation_backend uptime-kuma.uptime-kuma.svc.cluster.local;
+          proxy_bind ${K3S_PHONE_2_BRIDGE_SOURCE};
+          proxy_http_version 1.1;
+          proxy_set_header Host $http_host;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
+          proxy_read_timeout 300s;
+          proxy_pass http://$automation_backend;
+        }
+      }
+      server {
+        listen 127.0.0.1:18082 ssl proxy_protocol;
+        server_name ${NODE_RED_HOST};
+        ssl_certificate /bridge-tls/tls.crt;
+        ssl_certificate_key /bridge-tls/tls.key;
+        ssl_client_certificate /bridge-tls/ca.crt;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        allow 100.64.0.4;
+        allow 100.64.0.5;
+        deny all;
+        location / {
+          set $automation_backend node-red.node-red.svc.cluster.local;
+          proxy_bind ${K3S_PHONE_2_BRIDGE_SOURCE};
+          proxy_http_version 1.1;
+          proxy_set_header Host $http_host;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
+          proxy_read_timeout 300s;
+          proxy_pass http://$automation_backend;
         }
       }
     }
@@ -194,7 +351,8 @@ spec:
     type: Recreate
   template:
     metadata:
-      annotations: {}
+      annotations:
+        antalos.net/bridge-config-revision: "2"
       labels:
         app: bento-bridge-2
     spec:
@@ -223,6 +381,9 @@ spec:
           terminationMessagePath: /dev/termination-log
           terminationMessagePolicy: File
           volumeMounts:
+            - mountPath: /bridge-tls
+              name: bridge-tls
+              readOnly: true
             - mountPath: /bridge
               name: config
               readOnly: true
@@ -239,6 +400,9 @@ spec:
           type: RuntimeDefault
       terminationGracePeriodSeconds: 30
       volumes:
+        - name: bridge-tls
+          secret:
+            secretName: k3s-automation-bridge-server
         - configMap:
             defaultMode: 420
             name: bento-bridge-2
