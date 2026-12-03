@@ -5,13 +5,13 @@ description: "NGINX replicas, Authentik forward-auth, and in-browser PDF process
 
 <nav class="guide-switcher" aria-label="BentoPDF guide sections"><a href="/user-guide/bentopdf/">Use</a><a aria-current="page" href="/infrastructure/bentopdf/">Architecture</a><a href="/admin-guide/bentopdf/">Operate</a></nav>
 
-The k3s Deployment serves the `bentopdf-simple` image from three stateless NGINX pods, one per node. Required anti-affinity keeps replicas apart, and the disruption budget requires two available replicas during voluntary evictions. Talos Traefik sends authenticated requests through the home HAProxy bridge and applies `bentopdf-headers` for browser isolation. There is no application database or file-upload PVC in this service.
+The k3s Deployment serves the `bentopdf-simple` image from two stateless NGINX pods on separate nodes. Required anti-affinity keeps replicas apart, and the disruption budget requires one available replica during voluntary evictions. Talos Traefik sends authenticated requests through the home HAProxy bridge and applies `bentopdf-headers` for browser isolation. There is no application database or file-upload PVC in this service.
 
 ## Components
 
 <figure class="architecture-diagram" aria-label="BentoPDF · component flow">
 <div class="diagram-heading">BentoPDF · component flow</div>
-<ol class="diagram-flow" role="list"><li class="diagram-stage"><span class="diagram-label">Protected origin</span><ul><li>Browser → Traefik</li><li>Authentik forward-auth</li></ul></li><li class="diagram-stage"><span class="diagram-label">Static serving</span><ul><li>3 k3s NGINX replicas</li><li>COOP / COEP response headers</li></ul></li><li class="diagram-stage"><span class="diagram-label">Client workspace</span><ul><li>WebAssembly processing</li><li>Local files → downloaded PDF</li></ul></li></ol>
+<ol class="diagram-flow" role="list"><li class="diagram-stage"><span class="diagram-label">Protected origin</span><ul><li>Browser → Traefik</li><li>Authentik forward-auth</li></ul></li><li class="diagram-stage"><span class="diagram-label">Static serving</span><ul><li>2 k3s NGINX replicas</li><li>COOP / COEP response headers</li></ul></li><li class="diagram-stage"><span class="diagram-label">Client workspace</span><ul><li>WebAssembly processing</li><li>Local files → downloaded PDF</li></ul></li></ol>
 </figure>
 
 ## Data and recovery
@@ -28,8 +28,8 @@ The expected behavior assumes healthy replicas with the intended placement and r
 
 | Component | Declared layout | Mechanism |
 | --- | --- | --- |
-| Frontend | 3 stateless pods on separate k3s nodes | Ready Service endpoints serve interchangeable copies of frontend assets. |
-| Update/eviction protection | Zero surge; one unavailable; PDB minimum 2 | Retains two serving replicas during the intended rolling update or voluntary eviction. |
+| Frontend | 2 stateless pods on separate k3s nodes | Ready Service endpoints serve interchangeable copies of frontend assets. |
+| Update/eviction protection | Zero surge; one unavailable; PDB minimum 1 | Retains one serving replica during the intended rolling update or voluntary eviction. |
 | PDF processing | Inside each user’s browser | No server database or shared processing volume to promote. |
 | Access | Authentik forward-auth and Traefik | A separate dependency path must be reachable for protected access. |
 
@@ -41,14 +41,14 @@ Once Kubernetes stops routing to the failed endpoint, fresh page and asset reque
 
 | Failure | Expected behavior and remaining dependency |
 | --- | --- |
-| One k3s node | Two frontend replicas remain. If the node also hosts a bridge pod, the other bridge must be reachable for ingress traffic. |
+| One k3s node | At least one frontend replica remains. If the node also hosts a bridge pod, the other bridge must be reachable for ingress traffic. |
 | A second failure before recovery | Check surviving endpoints and capacity before further maintenance. For replicated data or voting groups, check the remaining copies and quorum. |
 
 The two bridge instances are pinned to separate phones. They share the home HAProxy VIP, so frontend replica count cannot protect the shared ingress path.
 
 ### Upgrades and voluntary maintenance
 
-The declared zero-surge update uses three eligible nodes and frees one slot at a time. A PDB controls eviction; it does not prevent every failed release or node outage.
+The declared zero-surge update frees one slot at a time and requires two eligible nodes for both replicas to become ready. A PDB controls eviction; it does not prevent every failed release or node outage.
 
 ### Availability limits
 

@@ -9,7 +9,7 @@ metadata:
   annotations:
     argocd.argoproj.io/tracking-id: k3s-docs:apps/Deployment:docs/docs
 spec:
-  replicas: 3
+  replicas: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -88,7 +88,7 @@ metadata:
   annotations:
     argocd.argoproj.io/tracking-id: k3s-docs:policy/PodDisruptionBudget:docs/docs
 spec:
-  minAvailable: 2
+  minAvailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: docs

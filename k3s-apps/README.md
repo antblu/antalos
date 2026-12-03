@@ -10,7 +10,9 @@ Keep the Rancher token in the `vegas26-k3s-web` cluster Secret in the Talos `arg
 
 ## Workload placement and storage
 
-BentoPDF, Antalos Docs, and LittleLink each run one serving replica per eligible k3s node. Confirm three ready endpoints on distinct nodes after a rollout or node recovery. The two phone bridge pods have separate host bindings and forward to the same k3s Services.
+BentoPDF, Antalos Docs, and LittleLink each run two serving replicas on distinct k3s nodes. Confirm two ready endpoints on separate nodes after a rollout or node recovery. The two phone bridge pods have separate host bindings and forward to the same k3s Services. The three embedded etcd members require two votes for quorum.
+
+Run CoreDNS with two replicas on separate nodes. The phone cluster bootstrap owns CoreDNS configuration outside the Argo CD workload tree.
 
 Use a replicated database for shared database state, NFS for shared files that need filesystem access, and S3-compatible storage for objects and backups. The three web workloads are stateless. Keep each embedded etcd member’s active data and its container runtime on local storage. Use a separate S3-compatible destination for [etcd snapshots](https://docs.k3s.io/cli/etcd-snapshot/) when configuring off-node recovery. Verify that a snapshot is present and that operators can access its credentials independently of the cluster.
 

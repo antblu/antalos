@@ -9,7 +9,7 @@ metadata:
   annotations:
     argocd.argoproj.io/tracking-id: k3s-bentopdf:apps/Deployment:bentopdf/bentopdf
 spec:
-  replicas: 3
+  replicas: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -89,7 +89,7 @@ metadata:
   annotations:
     argocd.argoproj.io/tracking-id: k3s-bentopdf:policy/PodDisruptionBudget:bentopdf/bentopdf
 spec:
-  minAvailable: 2
+  minAvailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: bentopdf
