@@ -56,6 +56,12 @@ Ask before:
 
 Make durable VM workload changes in the owning OpenTofu or Ansible project. Changes made only on a guest can be overwritten by the next provisioning run.
 
+### Vegas26 k3s phone nodes
+
+- Keep all six Tailscale-connected Vegas26 phones on the same node configuration baseline, including software versions and shared Android host, Tailscale, k3s, and local storage settings. Preserve each phone's unique identity and any settings required by its assigned cluster role. Investigate and correct unintended configuration drift.
+- Compare baseline RAM usage across all six phones using the same host-level metric and comparable sampling conditions. Subtract memory attributable to k3s workload pods on each phone, then investigate persistent outliers while accounting for expected differences between cluster roles.
+- When changing node configuration or troubleshooting node health, verify bidirectional Tailscale reachability between all six phones, confirm each node is `Ready` and can reach the k3s API, and verify pod networking, cluster DNS, Service access, and any storage or ingress paths the node is expected to support. Confirm that each phone can perform its assigned role and run the workloads it is eligible to host.
+
 ## Argo CD rendering and application layout
 
 - `infrastructure/argocd/app-of-apps.yaml` defines the Talos root Application for `apps/`. `apps/k3s-web/app.yaml` registers the separate `k3s-apps` root Application and its AppProject. In `RENDER_MODE=applications`, `yaml-envsubst` discovers each service's `app.yaml` under the selected root.

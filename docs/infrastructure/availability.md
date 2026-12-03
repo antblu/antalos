@@ -65,6 +65,10 @@ Odoo has two serving replicas and two CNPG PostgreSQL instances separated across
 
 ## How the HA mechanisms work
 
+### k3s phone cluster quorum
+
+The phone cluster has three k3s servers with embedded etcd and three k3s agents for workload capacity. Etcd requires two server votes to maintain quorum. The agents run workloads and use the same Tailscale and Flannel network as the servers. Workload recovery on another phone still depends on placement rules, storage access, and a working ingress path.
+
 ### Ready replicas and client routing
 
 A typical stateless path is client → ingress → Service → ready application endpoint. Required pod anti-affinity separates replicas across Kubernetes node names. If a member fails, the system must detect that condition and route new traffic to a surviving ready endpoint. Probe intervals, endpoint updates, network convergence, and client retry behavior all contribute to the interruption.
