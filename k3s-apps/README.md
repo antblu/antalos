@@ -20,11 +20,23 @@ For the phone nodes, size the local k3s image consistently on all members. Use 8
 
 Use the Rancher-generated `cattle-cluster-agent` Deployment for normal cluster management. Where a temporary `cattle-cluster-agent-bootstrap` Deployment was used during registration, confirm that the managed agent is available and Rancher can read a downstream workload. To suspend the helper, remove its `management.cattle.io/scale-available` annotation and set its replicas to zero in the same change. The annotation causes Rancher to restore the replica count after a scale-only update. Check that the managed agent remains connected afterward.
 
+## NFS driver
+
+Use the repository-pinned chart version and the post-renderer on every install or upgrade. The post-renderer uses Mike Farah yq v4 to bind the phone health endpoints directly to IPv4 loopback.
+
+```bash
+chart_version="$(sed -n 's/^  K3S_NFS_DRIVER_CHART_VERSION: //p' k3s-apps/variables.yaml)"
+helm upgrade --install csi-driver-nfs csi-driver-nfs \
+  --repo https://kubernetes-csi.github.io/csi-driver-nfs --version "$chart_version" \
+  --kubeconfig "$HOME/.kube/k3s.yaml" --namespace kube-system \
+  --post-renderer ./k3s-apps/nfs-driver/post-render.sh --wait
+```
+
 ## Uptime Kuma and Node-RED cutover
 
 The preparation revision keeps one Talos writer and zero k3s replicas per service. Talos keeps the public certificates, Authentik integration, and ingress rules. The phone bridge accepts the existing plaintext sites and uses mutual TLS for Kuma and Node-RED on the same external port. Only the Talos Traefik client can use the automation routes. The k3s NetworkPolicies permit the phone bridge source addresses on the application ports.
 
-1. Verify all three k3s nodes are ready. Install the NFS CSI chart using `K3S_NFS_DRIVER_CHART_VERSION` from the merged revision and the operator kubeconfig. Verify its node driver can mount the existing exports on every eligible phone with the application UID and protocol. Check the actual exports and mount permissions before stopping either Talos writer. Do not change NAS export permissions without approval.
+1. Verify all three k3s nodes are ready. Install the NFS CSI chart using the pinned version and post-renderer below. Verify its node driver can mount the existing exports on every eligible phone with the application UID and protocol. Check the actual exports and mount permissions before stopping either Talos writer. Do not change NAS export permissions without approval.
 2. Apply the namespaces and static PVs rendered with the k3s variables from each `bootstrap/` directory, then apply the shared read-only RBAC. Apply and verify the Node-RED SealedSecret and the phone bridge server SealedSecret from `bentopdf/bootstrap/`. Add `renovate`, `uptime-kuma`, and `node-red` to the Talos Argo CD cluster registration's namespace list while keeping cluster-wide access disabled. Reconcile the Talos bridge Services and transports. Review the k3s Apps in Argo CD and apply the rendered zero-replica manifests. Confirm both claims are bound. Render and apply the temporary `bootstrap/nfs-check.yaml` DaemonSets with the k3s operator kubeconfig. Confirm they are ready on all three phones, then delete the check DaemonSets. They only read the existing NFS state and use pod-local scratch space for the SQLite restore.
 3. Apply the reviewed phone bridge config and Deployment for one phone at a time. Confirm the three existing sites still work through each phone. Verify that the automation SNI endpoint requests a trusted client certificate and rejects a request without one. Verify the Talos client transport during the first cutover. Rotate both ends of the private bridge certificates and restart the bridge pods before the leaf certificates expire.
 4. Preserve each app's state before stopping it. For Kuma, verify a fresh Litestream restore, preserve its separate upload files, and seed the backup export's `uploads` directory with those files under UID/GID 1006. The k3s pod restores SQLite from the existing backup and mounts that directory at `/app/data/upload`. For Node-RED, back up the complete existing `/data` tree, including flow credentials and encryption metadata, and confirm installed custom nodes work on ARM64.
