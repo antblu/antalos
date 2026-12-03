@@ -30,7 +30,7 @@ The restore flags allow startup without a backup. After startup, check that Kuma
 
 The monitor is inside the same cluster it observes. Cluster, ingress, or external-storage failure can remove both the service and its monitoring view. An independent external monitor is required to observe those failures from outside this failure domain.
 
-The staging manifests in `k3s-apps/uptime-kuma/` prepare a single k3s writer using the same Litestream export. After cutover, Talos Traefik still terminates public TLS and enforces the Authentik and public status-page rules. It reaches k3s through a mutually authenticated phone bridge. The pod mounts status-page uploads from NFS separately from its restored SQLite database. Checks that use Talos cluster-local names need targets reachable from k3s.
+The staging manifests in `k3s-apps/uptime-kuma/` prepare a single k3s writer using the same Litestream export. After cutover, Talos Traefik still terminates public TLS and enforces the Authentik and public status-page rules. It reaches k3s through a mutually authenticated phone bridge. The pod mounts status-page uploads from NFS separately from its restored SQLite database. Checks for Talos-only TCP services use a private authenticated HTTPS probe on Talos. Each probe opens and closes a connection to a target from the repository allowlist and reports the result without forwarding application traffic. The two probe replicas run on separate Talos nodes and depend on Talos DNS and ingress.
 
 ## Ownership
 

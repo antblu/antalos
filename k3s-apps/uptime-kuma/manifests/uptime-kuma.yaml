@@ -24,6 +24,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60
+      hostAliases:
+        - ip: ${UPTIME_KUMA_TALOS_PROBE_IP}
+          hostnames:
+            - ${UPTIME_KUMA_ADMIN_HOST}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1006

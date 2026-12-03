@@ -30,6 +30,7 @@ variables:
   K3S_PHONE_2_BRIDGE_SOURCE: 10.42.1.1
   UPTIME_KUMA_HOST: status.antblu.net
   UPTIME_KUMA_ADMIN_HOST: uptime.antblu.net
+  UPTIME_KUMA_TALOS_PROBE_IP: 10.30.0.200
   NODE_RED_HOST: flows.antblu.net
   NFS_SERVER: 10.30.0.5
   # renovate: datasource=docker depName=louislam/uptime-kuma
