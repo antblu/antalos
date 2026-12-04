@@ -2,6 +2,6 @@
 # renovate-image: depName=ghcr.io/mostlygeek/llama-swap
 llama_swap_image: ghcr.io/mostlygeek/llama-swap:unified-cuda13
 # renovate-image: depName=alpine
-llama_baseline_restorer_image: alpine:3.24
+llama_baseline_restorer_image: alpine:3.25
 # renovate-image: depName=ghcr.io/speaches-ai/speaches
 speaches_image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cuda-12.6.3
