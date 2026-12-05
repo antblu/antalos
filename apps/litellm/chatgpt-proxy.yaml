@@ -87,7 +87,7 @@ data:
         return updated
 
 
-    def session_headers():
+    def session_headers(prompt_cache_key):
         with AUTH_LOCK:
             session = json.loads(AUTH_FILE.read_text())
             expires_at = session.get("expires_at") or jwt_claims(session["access_token"])["exp"]
@@ -100,7 +100,7 @@ data:
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
             "originator": "codex_cli_rs",
-            "session_id": str(uuid4()),
+            "session_id": prompt_cache_key or str(uuid4()),
         }
         if account:
             headers["ChatGPT-Account-Id"] = account
@@ -123,6 +123,14 @@ data:
             raise ValueError("include must be an array")
         payload["include"] = list(dict.fromkeys([*include, "reasoning.encrypted_content"]))
         payload.setdefault("instructions", "You are a helpful assistant.")
+        prompt_cache_key = data.get("prompt_cache_key")
+        # The cache key is also used as an HTTP header value.
+        if (
+            isinstance(prompt_cache_key, str)
+            and prompt_cache_key == prompt_cache_key.strip()
+            and re.fullmatch(r"[\x20-\x7e]{1,64}", prompt_cache_key)
+        ):
+            payload["prompt_cache_key"] = prompt_cache_key
         service_tier = data.get("service_tier")
         if service_tier in ("default", "priority", "fast"):
             payload["service_tier"] = "priority" if service_tier == "fast" else service_tier
@@ -199,11 +207,12 @@ data:
                 model = model_slug(data["model"])
                 if model is None:
                     return self.error(404, "This model is outside the subscription version policy")
-                body = json.dumps(upstream_payload(data, model))
+                payload = upstream_payload(data, model)
+                body = json.dumps(payload)
             except (ValueError, TypeError):
                 return self.error(400, "Invalid Responses request")
             try:
-                headers = session_headers()
+                headers = session_headers(payload.get("prompt_cache_key"))
             except (OSError, ValueError, TypeError, KeyError, IndexError, http.client.HTTPException):
                 return self.error(503, "ChatGPT OAuth session unavailable. Check the token volume and reauthenticate if needed.")
             try:
@@ -252,7 +261,7 @@ spec:
   template:
     metadata:
       annotations:
-        antalos.net/config-revision: subscription-adapter-v1
+        antalos.net/config-revision: subscription-prompt-caching-v1
       labels:
         app.kubernetes.io/name: litellm-chatgpt
     spec:

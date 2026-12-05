@@ -12,7 +12,7 @@ data:
       database_url: os.environ/DATABASE_URL
       store_model_in_db: true
       store_prompts_in_spend_logs: true
-      coordination_redis:
+      coordination_redis: &redis_sentinel
         service_name: litellm
         sentinel_nodes:
         - - ${LITELLM_REDIS_DATA_0_HOST}
@@ -24,7 +24,16 @@ data:
         password: os.environ/REDIS_PASSWORD
         sentinel_password: os.environ/REDIS_PASSWORD
     litellm_settings:
+      cache: true
+      cache_params:
+        <<: *redis_sentinel
+        type: redis
+        ttl: 300
+        supported_call_types:
+        - acompletion
+        - aresponses
       drop_params: true
+      enable_anthropic_prompt_caching: true
       enable_redis_auth_cache: true
       callbacks:
         - prometheus
@@ -84,6 +93,8 @@ data:
           api_base: http://litellm-chatgpt.litellm.svc.cluster.local:4000/v1
           api_key: os.environ/LITELLM_MASTER_KEY
   subscription_policy.py: |
+    from hashlib import sha256
+
     from fastapi import HTTPException
     from litellm.integrations.custom_logger import CustomLogger
     from litellm.litellm_core_utils.routing_common_utils import request_user_api_key_auth
@@ -117,6 +128,17 @@ data:
     class SubscriptionPolicy(CustomLogger):
         async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
             from litellm.proxy.proxy_server import llm_router
+
+            if call_type in ("acompletion", "aresponses"):
+                cache_control = data.get("cache")
+                if not isinstance(cache_control, dict):
+                    cache_control = {}
+                api_key = user_api_key_dict.api_key
+                if api_key:
+                    key_scope = sha256(api_key.encode()).hexdigest()
+                    data["cache"] = {**cache_control, "namespace": f"litellm-response:{call_type}:{key_scope}"}
+                else:
+                    data["cache"] = {**cache_control, "no-cache": True, "no-store": True}
 
             model = data.get("model")
             if not isinstance(model, str):

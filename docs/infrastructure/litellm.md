@@ -5,11 +5,13 @@ description: "LiteLLM gateway, model providers, and persistent access configurat
 
 <nav class="guide-switcher" aria-label="LiteLLM guide sections"><a href="/user-guide/litellm/">Use</a><a aria-current="page" href="/infrastructure/litellm/">Architecture</a><a href="/admin-guide/litellm/">Operate</a></nav>
 
-Two anti-affined proxy replicas use `litellm-db`, a two-instance CloudNativePG cluster. Redis provides coordination and authentication caching through two persistent data members and three authenticated Sentinel voters, with the third voter on RTX. Clients discover the primary directly from Sentinel, avoiding a single Redis proxy endpoint. Separate CronJobs discover models from the llama.cpp and Speaches OpenAI-compatible endpoints and add missing deployments through LiteLLM's database-backed management API. Response caching is not enabled. One process runs per proxy pod.
+Two anti-affined proxy replicas use `litellm-db`, a two-instance CloudNativePG cluster. Redis provides coordination, authentication caching, and exact-match response caching through two persistent data members and three authenticated Sentinel voters, with the third voter on RTX. Clients discover the primary directly from Sentinel, avoiding a single Redis proxy endpoint. Separate CronJobs discover models from the llama.cpp and Speaches OpenAI-compatible endpoints and add missing deployments through LiteLLM's database-backed management API. One process runs per proxy pod.
 
 For ChatGPT subscription requests, the main gateway calls the internal `litellm-chatgpt` Responses adapter using the proxy key from `litellm-app`. The adapter runs one Python process with a single replica and a `Recreate` rollout. It mounts the `litellm-chatgpt-tokens` NFS claim at `/tokens/chatgpt`, serializes OAuth refreshes, and atomically replaces the saved token file. Subscription requests can fail during adapter replacement or loss of the worker hosting it.
 
 The gateway keeps the existing subscription aliases and requires an explicit subscription model grant on the virtual key. It disables fallbacks for subscription requests. The adapter maps `chatgpt-subscription` to GPT-6.2 Sol and accepts the existing explicit IDs and numbered GPT or Codex IDs newer than 6.1. It forwards streaming Responses requests upstream and returns a completed response object for non-streaming callers.
+
+Prompt prefixes are cached by the upstream provider. LiteLLM adds cache checkpoints for supported Claude models, and the subscription adapter forwards a valid `prompt_cache_key` in the request body and uses it as the upstream session ID for cache affinity.
 
 The adapter uses the existing Codex device-code credentials to call `https://chatgpt.com/backend-api/codex`. OpenAI's Sign in with ChatGPT flow uses its own OAuth registration and the public Responses endpoint. [OpenAI inference documentation](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
 

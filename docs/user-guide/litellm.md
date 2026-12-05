@@ -23,6 +23,10 @@ Open [litellm.antblu.net](https://litellm.antblu.net) or use the address your ad
 
 For ChatGPT subscription access, ask for an explicit subscription model grant on your virtual key and call `/v1/responses` with `subscription/<model-id>`. The model picker shows the configured aliases. The wildcard accepts those model IDs and numbered GPT or Codex models newer than 6.1, subject to the linked account's access.
 
+For prompt-cache affinity on ChatGPT subscription routes, reuse the same `prompt_cache_key` for requests with the same long prompt prefix. Use an opaque key of 1–64 printable ASCII characters with no leading or trailing spaces. Check `usage.input_tokens_details.cached_tokens` in the response to see how many input tokens the upstream cache reused.
+
+On `/v1/chat/completions` and `/v1/responses`, sending the same short request with the same virtual key can return the previous response from LiteLLM for five minutes by default. Repeating the latest message in a growing conversation changes the request. To request a fresh answer without storing it in the response cache, send `Cache-Control: no-cache, no-store`. [LiteLLM cache controls](https://docs.litellm.ai/docs/proxy/caching_controls#cache-control-request-header)
+
 ## Get help
 
 Include the model alias, endpoint, time, and redacted error. A rejected key, an unavailable model, and an exhausted provider limit need different fixes. Do not share your API key.

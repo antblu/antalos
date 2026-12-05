@@ -16,6 +16,8 @@ The control-plane nodes are `vegas26-0`, `vegas26-1`, and `vegas26-2`. The phone
 
 When enrolling an agent, verify that it reaches the API over Tailscale, reports `Ready`, and can exchange pod traffic with an existing node in both directions. Check cluster DNS and Service routing from test pods before opening the node to workload scheduling. See [Vegas26 node requirements](../AGENTS.md#vegas26-k3s-phone-nodes).
 
+Install `infrastructure/phone-k3s/wifi-reconnect.sh` as the executable Magisk boot script `/data/adb/service.d/97-vegas26-wifi-reconnect.sh` on all six phones. Run it once in the background for live activation. After 30 seconds without a Wi-Fi default route, the script wakes the phone and asks Android to scan for its saved networks. It retries about once a minute while Wi-Fi is enabled and the route is absent. Inspect recovery attempts with `logcat -d -s vegas26-wifi-reconnect`. The access point must be reachable and accept the saved network credentials for the phone to reconnect.
+
 ## Workload placement and storage
 
 BentoPDF, Antalos Docs, and LittleLink each run two serving replicas on distinct k3s nodes. Confirm two ready endpoints on separate nodes after a rollout or node recovery. The two phone bridge pods have separate host bindings and forward to the same k3s Services. The three embedded etcd members require two votes for quorum.

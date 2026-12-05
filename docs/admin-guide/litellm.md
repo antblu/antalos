@@ -45,6 +45,18 @@ The checked-in deployment uses the credentials in `litellm-app` for its `/ui` ad
 
 4. Establish a PostgreSQL backup and restore procedure. Restart proxies after changing mounted startup configuration that is not dynamically reloaded.
 
+### Prompt caching
+
+LiteLLM adds prompt-cache checkpoints automatically for supported Claude deployments using the Anthropic API or Amazon Bedrock. Checkpoint placement follows LiteLLM's defaults and respects client-supplied checkpoints. Cache eligibility and lifetime depend on the upstream provider and model. [LiteLLM prompt-cache checkpoints](https://docs.litellm.ai/docs/tutorials/prompt_caching#automatic-checkpoints-for-claude-models)
+
+After rollout, send two requests to the same model with the same long prompt prefix within the upstream cache lifetime. Include `Cache-Control: no-cache, no-store` so both requests reach the provider. For Claude, inspect `usage.cache_read_input_tokens` on `/v1/messages` or `usage.prompt_tokens_details.cached_tokens` on `/v1/chat/completions`. For ChatGPT subscription routes, reuse a `prompt_cache_key` and inspect `usage.input_tokens_details.cached_tokens` on `/v1/responses`. In a stream, inspect the usage on the `response.completed` event. [LiteLLM prompt-cache usage](https://docs.litellm.ai/docs/completion/prompt_caching)
+
+### Exact-match response caching
+
+LiteLLM stores responses for eligible Chat Completions and Responses requests in the existing Redis Sentinel deployment. Both gateway replicas share the cache, and entries are scoped to the authenticated key and endpoint. The default TTL is 300 seconds. LiteLLM 1.112.0 skips requests with more than four conversation messages or items. [LiteLLM response caching](https://docs.litellm.ai/docs/proxy/caching) · [Redis Sentinel configuration](https://docs.litellm.ai/docs/proxy/caching_redis#redis-sentinel)
+
+After rollout, send the same short non-streaming request twice with the same virtual key and no cache-control overrides. Check that the second response includes `x-litellm-cache-key` and that its request log records a cache hit. An administrator can use `/cache/ping` to check the Redis connection separately. [LiteLLM cache verification](https://docs.litellm.ai/docs/proxy/caching#step-4-test-it)
+
 ## 5. ChatGPT subscription authentication (`chatgpt/`)
 
 `litellm-chatgpt` is a single-replica internal Responses adapter with a `Recreate` rollout. It mounts the `litellm-chatgpt-tokens` NFS PVC at `/tokens/chatgpt` as UID and GID `1012`. The adapter uses the Codex device-code login and requires room to create a temporary file beside `auth.json` for atomic refresh. It accepts up to four concurrent requests and bodies up to 4 MiB. An initContainer seeds `/tokens/chatgpt/auth.json` from the `litellm-chatgpt-auth` Secret only when the file does not already exist on the PVC, preserving refreshed tokens across restarts and upgrades.
