@@ -516,7 +516,7 @@ variables:
 
   # LiteLLM: two proxy and CNPG instances; Redis has a third Sentinel on RTX.
   # renovate: datasource=docker depName=ghcr.io/berriai/litellm
-  LITELLM_IMAGE_TAG: 1.112.0
+  LITELLM_IMAGE_TAG: 1.113.0
   # renovate: datasource=docker depName=python
   LITELLM_CHATGPT_PYTHON_IMAGE_TAG: 3.15.2-alpine3.24
   LITELLM_HOST: litellm.antblu.net
