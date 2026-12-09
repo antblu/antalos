@@ -137,7 +137,7 @@ variables:
   # renovate: datasource=docker depName=ghcr.io/antblu/cal-diy-api depType=floating
   CALDIY_API_IMAGE_TAG: oidc-64c8693b971c
   # renovate: datasource=docker depName=curlimages/curl
-  CALDIY_CURL_IMAGE_TAG: 8.23.0
+  CALDIY_CURL_IMAGE_TAG: 8.24.0
   # renovate: datasource=docker depName=ghcr.io/juanfont/headscale
   HEADSCALE_IMAGE_TAG: v0.29.8
   # renovate: datasource=docker depName=ghcr.io/tale/headplane
@@ -155,7 +155,7 @@ variables:
   # renovate: datasource=docker depName=haproxy
   COUCHDB_HAPROXY_IMAGE_TAG: 3.5.0-alpine
   # renovate: datasource=docker depName=curlimages/curl
-  COUCHDB_CURL_IMAGE_TAG: 8.23.0
+  COUCHDB_CURL_IMAGE_TAG: 8.24.0
   # renovate: datasource=docker depName=litestream/litestream
   LITESTREAM_IMAGE_TAG: 0.5.18
   # renovate: datasource=docker depName=nextcloud
