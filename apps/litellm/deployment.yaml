@@ -19,7 +19,7 @@ spec:
   template:
     metadata:
       annotations:
-        antalos.net/config-revision: screenshots-fallbacks-prompt-cache-v1
+        antalos.net/config-revision: screenshots-fallback-order-v2
       labels:
         app.kubernetes.io/name: litellm
     spec:

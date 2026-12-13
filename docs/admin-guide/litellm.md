@@ -88,7 +88,17 @@ The adapter uses the one saved OAuth login for these requests. Confirm that the 
 
 1. As a proxy administrator, add the subscription aliases explicitly to an existing or new virtual key's **Models** selection. Keys with broad access such as **All Proxy Models** still require an explicit subscription grant. If the key has a team, its existing team permissions also apply.
 2. For dynamic access, include `subscription/gpt-*` and `subscription/codex-*` as needed in the `models` field of `POST /key/update` or `POST /key/generate`. For discovery, choose between `chatgpt-subscription` (defaults to GPT-6.2 Sol), `chatgpt/gpt-6.2-sol`, `chatgpt/gpt-6.1-terra`, `chatgpt/gpt-6.2-astra`, and `chatgpt/gpt-6-luna`. Configure RPM and TPM on the virtual key to limit subscription use.
-3. Use `POST /v1/responses` with a message-list `input`. The four explicit IDs are allowed by the gateway. Wildcards also accept numbered GPT or Codex models newer than 6.1, subject to the linked account's access. Other models at or below 6.1 and IDs without a recognized version are blocked. For the `screenshots` key, LiteLLM can fall back among GPT-6.2 Sol, GPT-6.1 Terra, and GPT-6 Luna in that order, skipping the requested model and any model the key lacks permission to use. These models share one adapter and one subscription, so an adapter outage or an account-wide quota limit can affect all three.
+3. Use `POST /v1/responses` with a message-list `input`. The four explicit IDs are allowed by the gateway. Wildcards also accept numbered GPT or Codex models newer than 6.1, subject to the linked account's access. Other models at or below 6.1 and IDs without a recognized version are blocked.
+
+For the `screenshots` key, a GPT-6.2 Sol request falls back in this order.
+
+1. `chatgpt/gpt-6.1-terra`
+2. `openrouter/moonshotai/kimi-k3.1-pro`
+3. `deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017`
+4. `chatgpt/gpt-6-luna`
+5. `gemma-4-E4B-it-GGUF:UD-Q4_K_XL`
+
+A request that starts later in the chain can use the models after its starting point. LiteLLM skips models the key lacks permission to use. OpenRouter and DeepInfra receive the request body when LiteLLM tries those routes.
 
 For a smoke test, port-forward the adapter with `/home/linuxbrew/.linuxbrew/bin/kubectl --kubeconfig kubeconfig -n litellm port-forward svc/litellm-chatgpt 14000:4000`. Load the internal adapter key into `LITELLM_CHATGPT_PROXY_KEY` and a virtual key with the matching subscription wildcard grant into `LITELLM_SUBSCRIPTION_KEY` using private credential access. Set `SUBSCRIPTION_MODEL` to a concrete model enabled for the account, such as `gpt-6.2-sol` if available, and use the same model on both paths.
 

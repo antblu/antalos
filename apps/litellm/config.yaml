@@ -108,10 +108,13 @@ data:
         "chatgpt/gpt-6.2-astra",
         "chatgpt/gpt-6-luna",
     }
-    SCREENSHOTS_MODELS = (
+    SCREENSHOTS_MODEL_CHAIN = (
         "chatgpt/gpt-6.2-sol",
         "chatgpt/gpt-6.1-terra",
+        "openrouter/moonshotai/kimi-k3.1-pro",
+        "deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017",
         "chatgpt/gpt-6-luna",
+        "gemma-4-E4B-it-GGUF:UD-Q4_K_XL",
     )
     RETIRED_SOL_NAMES = {"chatgpt/gpt-6.1-sol", "subscription/gpt-6.1-sol"}
 
@@ -159,26 +162,32 @@ data:
             if any(name in RETIRED_SOL_NAMES for name in model_names):
                 raise HTTPException(status_code=404, detail="Use GPT-6.2 Sol for subscription requests")
             subscription_models = [name for name in model_names if name and is_subscription_model(name)]
-            if subscription_models:
-                if not all(has_subscription_grant(user_api_key_dict, name) for name in subscription_models):
-                    raise HTTPException(status_code=403, detail="An explicit ChatGPT subscription model grant is required")
-                if getattr(user_api_key_dict, "key_alias", None) != "screenshots" or model not in SCREENSHOTS_MODELS:
+            if any(not has_subscription_grant(user_api_key_dict, name) for name in subscription_models):
+                raise HTTPException(status_code=403, detail="An explicit ChatGPT subscription model grant is required")
+
+            if (
+                getattr(user_api_key_dict, "key_alias", None) != "screenshots"
+                or model not in SCREENSHOTS_MODEL_CHAIN
+                or call_type not in ("acompletion", "aresponses")
+            ):
+                if subscription_models:
                     data["disable_fallbacks"] = True
-                    return data
+                return data
 
-                if key_scope and not data.get("prompt_cache_key"):
-                    prompt_scope = f"litellm-prompt:{key_scope}:{call_type}:{model}"
-                    data["prompt_cache_key"] = sha256(prompt_scope.encode()).hexdigest()
+            if subscription_models and key_scope and not data.get("prompt_cache_key"):
+                prompt_scope = f"litellm-prompt:{key_scope}:{call_type}:{model}"
+                data["prompt_cache_key"] = sha256(prompt_scope.encode()).hexdigest()
 
-                alternatives = [
-                    name
-                    for name in SCREENSHOTS_MODELS
-                    if name != model and has_subscription_grant(user_api_key_dict, name)
-                ]
-                data["fallbacks"] = [{model: alternatives}] if alternatives else []
-                data["context_window_fallbacks"] = data["fallbacks"]
-                data["content_policy_fallbacks"] = []
-                data["disable_fallbacks"] = not alternatives or data.get("disable_fallbacks") is True
+            next_index = SCREENSHOTS_MODEL_CHAIN.index(model) + 1
+            alternatives = [
+                name
+                for name in SCREENSHOTS_MODEL_CHAIN[next_index:]
+                if has_subscription_grant(user_api_key_dict, name)
+            ]
+            data["fallbacks"] = [{model: alternatives}] if alternatives else []
+            data["context_window_fallbacks"] = data["fallbacks"]
+            data["content_policy_fallbacks"] = []
+            data["disable_fallbacks"] = not alternatives or data.get("disable_fallbacks") is True
             return data
 
         async def async_pre_call_deployment_hook(self, kwargs, call_type):
