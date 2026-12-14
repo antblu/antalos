@@ -5,27 +5,38 @@ metadata:
   namespace: antblu
 data:
   server.py: |
+    import base64
+    import hashlib
     import json
     import os
     import re
     import secrets
+    import select
     import socket
+    import ssl
+    import struct
     import threading
     import time
+    import uuid
     from http.cookies import CookieError, SimpleCookie
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from pathlib import Path
     from urllib.error import HTTPError
-    from urllib.parse import urlsplit
+    from urllib.parse import quote, urlsplit
     from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
     PATH = "/api/services-chat"
     MAX_BODY = 16384
     PUBLIC_ORIGIN = os.environ["PUBLIC_ORIGIN"]
-    WEBUI = os.environ["OPEN_WEBUI_URL"]
-    LITELLM = os.environ["LITELLM_URL"]
+    WEBUI = os.environ["OPEN_WEBUI_URL"].rstrip("/")
+    LITELLM = os.environ["LITELLM_URL"].rstrip("/")
     COLLECTION = os.environ["OPEN_WEBUI_KNOWLEDGE_ID"]
+    WEBUI_MODEL = os.environ.get("OPEN_WEBUI_MODEL", "antblu-services-chat")
+    CHAT_MODE = os.environ.get("SERVICES_CHAT_MODE", "native").strip().lower() or "native"
+    if CHAT_MODE not in {"native", "legacy"}:
+        raise ValueError(f"Unsupported SERVICES_CHAT_MODE: {CHAT_MODE}")
+
     PROMPT = Path(__file__).with_name("system-prompt.txt").read_text(encoding="utf-8")
     COOKIE = "__Host-services-chat"
     SESSION_SECONDS = 3600
@@ -34,6 +45,21 @@ data:
     SLOTS = threading.BoundedSemaphore(3)
     WEBUI_TOKEN_LOCK = threading.Lock()
     webui_session_token = None
+    PROFILE_CACHE_LOCK = threading.Lock()
+    profile_cache = {"expires": 0.0, "model": "", "tool_ids": [], "filter_ids": []}
+    FILE_SOURCE_CACHE_LOCK = threading.Lock()
+    file_source_cache = {}
+
+    PUBLIC_SOURCE_HOSTS = {"antblu.net", "docs.antblu.net"}
+    KNOWLEDGE_SOURCE_TOOLS = {"query_knowledge_files", "grep_knowledge_files", "view_file"}
+    FILE_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+    URL_RE = re.compile(r"https://[^\s)>\]\"'\\]+")
+    CITATION_RE = re.compile(r"\[\s*\d+(?:\s*[-,#]\s*\d+)*\s*\]")
+    MAX_HISTORY_BYTES = 60000
+    NATIVE_DEADLINE_SECONDS = 75
+    LEGACY_DEADLINE_SECONDS = 65
+    MAX_WS_FRAME_BYTES = 4 * 1024 * 1024
+    WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
     UNAVAILABLE = "Chat is unavailable. You can still send a project brief."
     BUSY = "Chat is busy. Try again shortly."
@@ -64,6 +90,10 @@ data:
     end
     return 1
     """
+
+    class UpstreamBusyError(RuntimeError):
+        """Raised when Open WebUI or the upstream model reports rate limiting."""
+
 
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -103,16 +133,23 @@ data:
                 raise OSError("Unexpected Redis reply")
 
 
-    def post_request(url, payload, token=None):
-        headers = {"Content-Type": "application/json"}
+    def json_request(method, url, payload=None, token=None):
+        headers = {}
+        data = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(payload).encode()
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        return Request(url, data=json.dumps(payload).encode(), headers=headers)
+        return Request(url, data=data, headers=headers, method=method)
 
 
-    def post(url, payload, token=None, timeout=12):
-        with HTTP.open(post_request(url, payload, token), timeout=timeout) as response:
-            return json.loads(response.read(262145))
+    def call_json(method, url, payload=None, token=None, timeout=12, limit=524288):
+        with HTTP.open(json_request(method, url, payload, token), timeout=timeout) as response:
+            body = response.read(limit + 1)
+            if len(body) > limit:
+                raise ValueError("JSON response exceeded limit")
+            return json.loads(body) if body else {}
 
 
     def webui_token(previous=None):
@@ -120,7 +157,7 @@ data:
         with WEBUI_TOKEN_LOCK:
             if webui_session_token and webui_session_token != previous:
                 return webui_session_token
-            result = post(WEBUI + "/api/v1/auths/signin", {
+            result = call_json("POST", WEBUI + "/api/v1/auths/signin", {
                 "email": os.environ["OPEN_WEBUI_EMAIL"],
                 "password": os.environ["OPEN_WEBUI_PASSWORD"],
             })
@@ -128,22 +165,811 @@ data:
             return webui_session_token
 
 
-    def retrieve(query):
-        url = WEBUI + "/api/v1/retrieval/query/collection"
-        payload = {"collection_names": [COLLECTION], "query": query, "k": 5, "hybrid": False}
-        token = webui_token()
+    def webui_call(method, path, payload=None, token=None, timeout=12, limit=524288):
+        active_token = token or webui_token()
+        url = WEBUI + path
         try:
-            result = post(url, payload, token)
+            return call_json(method, url, payload, active_token, timeout, limit), active_token
         except HTTPError as error:
             if error.code != 401:
                 raise
-            result = post(url, payload, webui_token(previous=token))
+            refreshed = webui_token(previous=active_token)
+            return call_json(method, url, payload, refreshed, timeout, limit), refreshed
+
+
+    def webui_profile_options(token):
+        """Read model-configured tool_ids and filter_ids from Open WebUI."""
+        now = time.monotonic()
+        with PROFILE_CACHE_LOCK:
+            if profile_cache["model"] == WEBUI_MODEL and now < profile_cache["expires"]:
+                return list(profile_cache["tool_ids"]), list(profile_cache["filter_ids"])
+
+        def find_model(data):
+            items = data.get("data", []) if isinstance(data, dict) else []
+            return next((item for item in items if isinstance(item, dict) and item.get("id") == WEBUI_MODEL), None)
+
+        models, active_token = webui_call("GET", "/api/models", token=token, timeout=10)
+        entry = find_model(models)
+        if entry is None:
+            models, _ = webui_call("GET", "/api/models?refresh=true", token=active_token, timeout=10)
+            entry = find_model(models)
+
+        meta = ((entry or {}).get("info") or {}).get("meta") or {}
+        tool_ids = [item for item in (meta.get("toolIds") or []) if isinstance(item, str) and item]
+        raw_filters = meta.get("defaultFilterIds") or meta.get("filterIds") or []
+        filter_ids = [item for item in raw_filters if isinstance(item, str) and item]
+        with PROFILE_CACHE_LOCK:
+            profile_cache.update({
+                "expires": now + 60.0,
+                "model": WEBUI_MODEL,
+                "tool_ids": tool_ids,
+                "filter_ids": filter_ids,
+            })
+        return list(tool_ids), list(filter_ids)
+
+
+    def extract_public_urls(text):
+        if not isinstance(text, str) or "https://" not in text:
+            return []
+        found = []
+        for match in URL_RE.findall(text):
+            cleaned = match.rstrip(".,;:!?")
+            if urlsplit(cleaned).netloc in PUBLIC_SOURCE_HOSTS and cleaned not in found:
+                found.append(cleaned)
+        return found
+
+
+    def resolve_file_sources(file_ids, token):
+        """Resolve public antblu.net/docs.antblu.net source URLs from Open WebUI KB files."""
+        resolved = {}
+        missing = []
+        now = time.monotonic()
+        with FILE_SOURCE_CACHE_LOCK:
+            for file_id in dict.fromkeys(file_ids):
+                if not FILE_ID_RE.fullmatch(file_id or ""):
+                    continue
+                low_id = file_id.lower()
+                if low_id == COLLECTION.lower():
+                    continue
+                cached = file_source_cache.get(low_id)
+                if cached and now < cached[0]:
+                    resolved[low_id] = list(cached[1])
+                else:
+                    missing.append(low_id)
+
+        for file_id in missing[:8]:
+            try:
+                data, token = webui_call("GET", f"/api/v1/files/{quote(file_id, safe='')}", token=token, timeout=6)
+                content = ((data or {}).get("data") or {}).get("content") or ""
+                urls = extract_public_urls(content)
+            except (HTTPError, OSError, ValueError):
+                continue
+            resolved[file_id] = urls
+            with FILE_SOURCE_CACHE_LOCK:
+                if len(file_source_cache) >= 256:
+                    file_source_cache.clear()
+                file_source_cache[file_id] = (time.monotonic() + 300.0, list(urls))
+        return resolved
+
+
+    def check_client_connected(client_sock):
+        if client_sock is None:
+            return
+        readable, _, _ = select.select([client_sock], [], [], 0)
+        if not readable:
+            return
+        try:
+            peek = client_sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+        except BlockingIOError:
+            return
+        except OSError as error:
+            raise BrokenPipeError("Client socket closed") from error
+        if peek == b"":
+            raise BrokenPipeError("Client closed connection")
+
+
+    class OpenWebUISocket:
+        """Minimal RFC 6455 / Engine.IO v4 / Socket.IO v5 client using Python stdlib."""
+
+        def __init__(self, base_url, token, timeout=10):
+            parsed = urlsplit(base_url)
+            use_tls = parsed.scheme in {"https", "wss"}
+            host = parsed.hostname
+            if not host:
+                raise ValueError("Invalid Open WebUI URL")
+            port = parsed.port or (443 if use_tls else 80)
+            host_header = host if parsed.port is None else f"{host}:{parsed.port}"
+            base_path = parsed.path.rstrip("/")
+            ws_path = f"{base_path}/ws/socket.io/?EIO=4&transport=websocket"
+
+            raw_sock = socket.create_connection((host, port), timeout=timeout)
+            try:
+                if use_tls:
+                    context = ssl.create_default_context()
+                    self.sock = context.wrap_socket(raw_sock, server_hostname=host)
+                else:
+                    self.sock = raw_sock
+            except Exception:
+                raw_sock.close()
+                raise
+
+            self._buf = bytearray()
+            self._frag_opcode = None
+            self._frag_data = bytearray()
+            self.sid = None
+
+            try:
+                self._handshake_ws(host_header, ws_path, token)
+                self.sock.setblocking(False)
+                self._handshake_sio(token, time.monotonic() + timeout)
+            except Exception:
+                self.close()
+                raise
+
+        def close(self):
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+
+        def _handshake_ws(self, host_header, ws_path, token):
+            key = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
+            request = (
+                f"GET {ws_path} HTTP/1.1\r\n"
+                f"Host: {host_header}\r\n"
+                f"Upgrade: websocket\r\n"
+                f"Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\n"
+                f"Sec-WebSocket-Version: 13\r\n"
+                f"Authorization: Bearer {token}\r\n\r\n"
+            ).encode("ascii")
+            self.sock.sendall(request)
+
+            raw = bytearray()
+            while b"\r\n\r\n" not in raw:
+                chunk = self.sock.recv(4096)
+                if not chunk:
+                    raise EOFError("WebSocket upgrade failed")
+                raw.extend(chunk)
+                if len(raw) > 16384:
+                    raise ValueError("WebSocket upgrade response too large")
+
+            header_end = raw.index(b"\r\n\r\n")
+            header_lines = raw[:header_end].decode("latin1").split("\r\n")
+            if " 101 " not in header_lines[0]:
+                raise PermissionError(f"WebSocket upgrade rejected: {header_lines[0]}")
+            headers = {}
+            for line in header_lines[1:]:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    headers[k.strip().lower()] = v.strip()
+            expected_accept = base64.b64encode(
+                hashlib.sha1((key + WS_GUID).encode("ascii")).digest()
+            ).decode("ascii")
+            if headers.get("sec-websocket-accept") != expected_accept:
+                raise ValueError("Invalid WebSocket accept header")
+            if len(raw) > header_end + 4:
+                self._buf.extend(raw[header_end + 4:])
+
+        def _send_all(self, data):
+            view = memoryview(data)
+            sent = 0
+            while sent < len(view):
+                try:
+                    sent += self.sock.send(view[sent:])
+                except ssl.SSLWantReadError:
+                    select.select([self.sock], [], [], 5.0)
+                except (ssl.SSLWantWriteError, BlockingIOError):
+                    select.select([], [self.sock], [], 5.0)
+
+        def _send_frame(self, opcode, payload):
+            length = len(payload)
+            header = bytearray([0x80 | opcode])
+            if length < 126:
+                header.append(0x80 | length)
+            elif length < 65536:
+                header.append(0x80 | 126)
+                header.extend(struct.pack("!H", length))
+            else:
+                header.append(0x80 | 127)
+                header.extend(struct.pack("!Q", length))
+            mask = secrets.token_bytes(4)
+            header.extend(mask)
+            masked = bytes(byte ^ mask[idx & 3] for idx, byte in enumerate(payload))
+            self._send_all(bytes(header) + masked)
+
+        def send_text(self, text):
+            self._send_frame(0x1, text.encode("utf-8"))
+
+        def _fill_buffer(self):
+            while True:
+                try:
+                    chunk = self.sock.recv(16384)
+                except (ssl.SSLWantReadError, BlockingIOError):
+                    return
+                if not chunk:
+                    raise EOFError("WebSocket connection closed")
+                self._buf.extend(chunk)
+                if len(self._buf) > MAX_WS_FRAME_BYTES * 2:
+                    raise ValueError("WebSocket receive buffer exceeded limit")
+
+        def _pop_raw_frame(self):
+            if len(self._buf) < 2:
+                return None
+            b0, b1 = self._buf[0], self._buf[1]
+            fin = bool(b0 & 0x80)
+            opcode = b0 & 0x0F
+            masked = bool(b1 & 0x80)
+            length = b1 & 0x7F
+            pos = 2
+            if length == 126:
+                if len(self._buf) < pos + 2:
+                    return None
+                length = struct.unpack("!H", self._buf[pos:pos + 2])[0]
+                pos += 2
+            elif length == 127:
+                if len(self._buf) < pos + 8:
+                    return None
+                length = struct.unpack("!Q", self._buf[pos:pos + 8])[0]
+                pos += 8
+            if length > MAX_WS_FRAME_BYTES:
+                raise ValueError("WebSocket frame exceeded limit")
+            if masked:
+                if len(self._buf) < pos + 4:
+                    return None
+                mask = self._buf[pos:pos + 4]
+                pos += 4
+            if len(self._buf) < pos + length:
+                return None
+            payload = bytes(self._buf[pos:pos + length])
+            del self._buf[:pos + length]
+            if masked:
+                payload = bytes(byte ^ mask[idx & 3] for idx, byte in enumerate(payload))
+            return fin, opcode, payload
+
+        def _next_message(self, deadline, client_sock=None):
+            while True:
+                check_client_connected(client_sock)
+                frame = self._pop_raw_frame()
+                if frame is not None:
+                    fin, opcode, payload = frame
+                    if opcode == 0x8:
+                        raise EOFError("WebSocket closed")
+                    if opcode == 0x9:
+                        self._send_frame(0xA, payload[:125])
+                        continue
+                    if opcode == 0xA:
+                        continue
+                    if opcode in {0x1, 0x2}:
+                        self._frag_opcode = opcode
+                        self._frag_data = bytearray(payload)
+                    elif opcode == 0x0 and self._frag_opcode is not None:
+                        if len(self._frag_data) + len(payload) > MAX_WS_FRAME_BYTES:
+                            raise ValueError("Fragmented WebSocket message exceeded limit")
+                        self._frag_data.extend(payload)
+                    else:
+                        continue
+                    if fin:
+                        msg_opcode = self._frag_opcode
+                        data = bytes(self._frag_data)
+                        self._frag_opcode = None
+                        self._frag_data = bytearray()
+                        if msg_opcode == 0x1:
+                            return data.decode("utf-8")
+                    continue
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Timed out waiting for Open WebUI Socket.IO packet")
+                if isinstance(self.sock, ssl.SSLSocket) and self.sock.pending() > 0:
+                    self._fill_buffer()
+                    continue
+                read_fds = [self.sock] + ([client_sock] if client_sock is not None else [])
+                ready, _, _ = select.select(read_fds, [], [], min(1.0, remaining))
+                if not ready:
+                    continue
+                if client_sock is not None and client_sock in ready:
+                    check_client_connected(client_sock)
+                if self.sock in ready:
+                    self._fill_buffer()
+
+        def _handshake_sio(self, token, deadline):
+            packet = self._next_message(deadline)
+            if not packet.startswith("0"):
+                raise ValueError("Expected Engine.IO open packet")
+            self.send_text("40" + json.dumps({"token": token}))
+            while True:
+                packet = self._next_message(deadline)
+                if packet == "2":
+                    self.send_text("3")
+                    continue
+                if packet.startswith("44"):
+                    raise PermissionError("Open WebUI Socket.IO authentication failed")
+                if packet.startswith("40"):
+                    info = json.loads(packet[2:] or "{}")
+                    self.sid = info["sid"]
+                    break
+
+            self.send_text("420" + json.dumps(["user-join", {"auth": {"token": token}}]))
+            while True:
+                packet = self._next_message(deadline)
+                if packet == "2":
+                    self.send_text("3")
+                    continue
+                if packet.startswith("430"):
+                    return
+
+        def next_event(self, deadline, client_sock=None):
+            while True:
+                packet = self._next_message(deadline, client_sock)
+                if packet == "2":
+                    self.send_text("3")
+                    continue
+                if packet == "41":
+                    raise EOFError("Open WebUI Socket.IO disconnected")
+                if packet.startswith("42"):
+                    bracket = packet.find("[", 2)
+                    if bracket != -1:
+                        decoded = json.loads(packet[bracket:])
+                        if isinstance(decoded, list) and len(decoded) >= 2 and isinstance(decoded[0], str):
+                            return decoded[0], decoded[1]
+
+
+    class CitationStripper:
+        """Strip Open WebUI inline [1] citation markers incrementally while recording cited IDs."""
+
+        def __init__(self):
+            self.cited_ids = []
+            self._emitted = False
+            self._spaces = ""
+            self._bracket = ""
+            self._stripped_citation = False
+
+        def feed(self, text):
+            if not text:
+                return ""
+            out = []
+            for ch in text:
+                if self._bracket:
+                    self._bracket += ch
+                    if ch == "]":
+                        if CITATION_RE.fullmatch(self._bracket):
+                            for num in re.findall(r"\d+", self._bracket):
+                                val = int(num)
+                                if val not in self.cited_ids:
+                                    self.cited_ids.append(val)
+                            self._bracket = ""
+                            self._stripped_citation = True
+                        else:
+                            if self._emitted:
+                                out.append(self._spaces)
+                            out.append(self._bracket)
+                            self._spaces = ""
+                            self._bracket = ""
+                            self._stripped_citation = False
+                            self._emitted = True
+                    elif ch == "[":
+                        if self._emitted:
+                            out.append(self._spaces)
+                        out.append(self._bracket[:-1])
+                        self._spaces = ""
+                        self._bracket = "["
+                        self._stripped_citation = False
+                        self._emitted = True
+                    elif ch not in "0123456789 \t,#-" or len(self._bracket) > 24:
+                        if self._emitted:
+                            out.append(self._spaces)
+                        out.append(self._bracket)
+                        self._spaces = ""
+                        self._bracket = ""
+                        self._stripped_citation = False
+                        self._emitted = True
+                    continue
+
+                if self._stripped_citation:
+                    if ch == "[":
+                        self._bracket = "["
+                        continue
+                    if ch in " \t":
+                        if self._emitted and not self._spaces:
+                            self._spaces = ch
+                        continue
+                    if ch in ".,;:!?)]}\r\n":
+                        self._spaces = ""
+                        self._stripped_citation = False
+                        if self._emitted or ch not in "\r\n":
+                            out.append(ch)
+                            self._emitted = True
+                        continue
+                    if self._emitted:
+                        out.append(self._spaces)
+                    self._spaces = ""
+                    self._stripped_citation = False
+                    out.append(ch)
+                    self._emitted = True
+                    continue
+
+                if ch in " \t":
+                    if self._emitted:
+                        self._spaces += ch
+                    continue
+                if ch == "[":
+                    self._bracket = "["
+                    continue
+                if not self._emitted and ch in "\r\n":
+                    continue
+                if self._emitted:
+                    out.append(self._spaces)
+                self._spaces = ""
+                out.append(ch)
+                self._emitted = True
+
+            return "".join(out)
+
+        def finish(self):
+            out = []
+            if self._bracket:
+                if self._emitted:
+                    out.append(self._spaces)
+                out.append(self._bracket)
+            elif self._spaces and not self._stripped_citation and self._emitted:
+                out.append(self._spaces)
+            self._spaces = ""
+            self._bracket = ""
+            self._stripped_citation = False
+            return "".join(out)
+
+
+    def parse_session_state(raw_state):
+        parsed = json.loads(raw_state)
+        if isinstance(parsed, list):
+            questions = [q for q in parsed if isinstance(q, str)][-3:]
+            messages = [{"role": "user", "content": q[:1200]} for q in questions]
+            return None, questions, messages
+        if isinstance(parsed, dict):
+            chat_id = parsed.get("chat_id")
+            if not (isinstance(chat_id, str) and chat_id.startswith("temporary:")):
+                chat_id = None
+            questions = [q for q in (parsed.get("questions") or []) if isinstance(q, str)][-3:]
+            messages = [
+                {"role": m["role"], "content": m["content"][:2400]}
+                for m in (parsed.get("messages") or [])
+                if isinstance(m, dict) and m.get("role") in {"user", "assistant"} and isinstance(m.get("content"), str) and m.get("content")
+            ][-6:]
+            return chat_id, questions, messages
+        return None, [], []
+
+
+    def serialize_native_state(chat_id, questions, messages):
+        trimmed_questions = questions[-3:]
+        trimmed_messages = [
+            {"role": m["role"], "content": m["content"][:2400]}
+            for m in messages[-6:]
+        ]
+        while trimmed_messages:
+            encoded = json.dumps({
+                "chat_id": chat_id,
+                "questions": trimmed_questions,
+                "messages": trimmed_messages,
+            })
+            if len(encoded.encode("utf-8")) <= MAX_HISTORY_BYTES:
+                return encoded
+            trimmed_messages = trimmed_messages[2:] if len(trimmed_messages) > 2 else trimmed_messages[1:]
+        return json.dumps({"chat_id": chat_id, "questions": trimmed_questions, "messages": []})
+
+
+    def collect_source_event(data, citation_entries, all_urls, seen_search_files):
+        documents = data.get("document")
+        metadatas = data.get("metadata")
+        citation_ids = data.get("citation_ids")
+        if not isinstance(documents, list):
+            documents = [documents] if isinstance(documents, str) else []
+        if not isinstance(metadatas, list):
+            metadatas = [metadatas] if isinstance(metadatas, dict) else []
+        if not isinstance(citation_ids, list):
+            citation_ids = []
+
+        count = max(len(documents), len(metadatas))
+        for idx in range(count):
+            doc_text = documents[idx] if idx < len(documents) else ""
+            meta = metadatas[idx] if idx < len(metadatas) and isinstance(metadatas[idx], dict) else {}
+            urls = extract_public_urls(doc_text)
+            for candidate in (meta.get("source"), meta.get("url")):
+                for url in extract_public_urls(candidate):
+                    if url not in urls:
+                        urls.append(url)
+            file_id = meta.get("file_id") or meta.get("id")
+            if isinstance(file_id, str) and FILE_ID_RE.fullmatch(file_id):
+                file_id = file_id.lower()
+                seen_search_files.append(file_id)
+            else:
+                file_id = None
+            for url in urls:
+                if url not in all_urls:
+                    all_urls.append(url)
+            if idx < len(citation_ids) and isinstance(citation_ids[idx], int):
+                entry = citation_entries.setdefault(citation_ids[idx], {"urls": [], "file_ids": []})
+                for url in urls:
+                    if url not in entry["urls"]:
+                        entry["urls"].append(url)
+                if file_id and file_id not in entry["file_ids"]:
+                    entry["file_ids"].append(file_id)
+
+
+    def extract_tool_text(output):
+        if isinstance(output, str):
+            return output
+        if isinstance(output, list):
+            parts = []
+            for item in output:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif isinstance(item, dict):
+                    text = item.get("text") or item.get("content")
+                    if isinstance(text, str):
+                        parts.append(text)
+                    else:
+                        parts.append(json.dumps(item))
+            return "\n".join(parts)
+        if isinstance(output, dict):
+            return output.get("text") or output.get("content") or json.dumps(output)
+        return ""
+
+
+    def collect_tool_output(tool_name, output, direct_files, search_files, direct_urls, all_urls):
+        output_text = extract_tool_text(output)
+        if tool_name not in KNOWLEDGE_SOURCE_TOOLS or not output_text:
+            return
+        urls = extract_public_urls(output_text)
+        for url in urls:
+            if url not in all_urls:
+                all_urls.append(url)
+            if tool_name in {"grep_knowledge_files", "view_file"} and url not in direct_urls:
+                direct_urls.append(url)
+        for fid in FILE_ID_RE.findall(output_text):
+            low = fid.lower()
+            if tool_name in {"grep_knowledge_files", "view_file"}:
+                if low not in direct_files:
+                    direct_files.append(low)
+            elif low not in search_files:
+                search_files.append(low)
+
+
+    def resolve_final_sources(cited_ids, citation_entries, direct_files, search_files, direct_urls, all_urls, had_tool_evidence, token):
+        file_ids_to_lookup = []
+        for cid in cited_ids:
+            entry = citation_entries.get(cid)
+            if entry and not entry["urls"]:
+                file_ids_to_lookup.extend(entry["file_ids"])
+        for fid in direct_files:
+            if fid not in file_ids_to_lookup:
+                file_ids_to_lookup.append(fid)
+
+        file_map = resolve_file_sources(file_ids_to_lookup, token) if file_ids_to_lookup else {}
+
+        ordered = []
+        def append_urls(candidates):
+            for url in candidates:
+                if url not in ordered:
+                    ordered.append(url)
+
+        for cid in cited_ids:
+            entry = citation_entries.get(cid)
+            if not entry:
+                continue
+            append_urls(entry["urls"])
+            if not entry["urls"]:
+                for fid in entry["file_ids"]:
+                    append_urls(file_map.get(fid, []))
+
+        append_urls(direct_urls)
+        for fid in direct_files:
+            append_urls(file_map.get(fid, []))
+
+        if not ordered:
+            append_urls(all_urls)
+            if not ordered and search_files:
+                extra_map = resolve_file_sources(search_files, token)
+                for fid in search_files:
+                    append_urls(extra_map.get(fid, []))
+
+        if not ordered and not had_tool_evidence and not citation_entries:
+            return [PUBLIC_ORIGIN + "/contact#quote"]
+        return ordered[:8]
+
+
+    def cancel_webui_run(chat_id, token):
+        if not chat_id or not token:
+            return
+        try:
+            call_json("POST", f"{WEBUI}/api/v1/chats/{quote(chat_id, safe='')}/runs/cancel", {}, token=token, timeout=2)
+        except (HTTPError, OSError, ValueError):
+            pass
+
+
+    def open_webui_socket_with_refresh(deadline):
+        token = webui_token()
+        try:
+            return OpenWebUISocket(WEBUI, token, timeout=min(10, max(2, deadline - time.monotonic()))), token
+        except PermissionError:
+            refreshed = webui_token(previous=token)
+            return OpenWebUISocket(WEBUI, refreshed, timeout=min(10, max(2, deadline - time.monotonic()))), refreshed
+
+
+    def start_native_run(ws, token, active_chat_id, request_messages, tool_ids, filter_ids, timeout):
+        chat_id = active_chat_id or f"temporary:{ws.sid}:{uuid.uuid4()}"
+        message_id = str(uuid.uuid4())
+        payload = {
+            "model": WEBUI_MODEL,
+            "messages": request_messages,
+            "stream": True,
+            "chat_id": chat_id,
+            "session_id": ws.sid,
+            "id": message_id,
+            "features": {
+                "memory": False,
+                "web_search": False,
+                "image_generation": False,
+                "code_interpreter": False,
+            },
+        }
+        if tool_ids:
+            payload["tool_ids"] = tool_ids
+        if filter_ids:
+            payload["filter_ids"] = filter_ids
+
+        try:
+            run_info, token = webui_call("POST", "/api/chat/completions", payload, token=token, timeout=timeout)
+            return chat_id, message_id, run_info, token
+        except HTTPError as error:
+            if error.code == 404 and active_chat_id:
+                fresh_chat_id = f"temporary:{ws.sid}:{uuid.uuid4()}"
+                payload["chat_id"] = fresh_chat_id
+                run_info, token = webui_call("POST", "/api/chat/completions", payload, token=token, timeout=timeout)
+                return fresh_chat_id, message_id, run_info, token
+            raise
+
+
+    def answer_native(chat_id, questions, prior_messages, clean_question, emit, client_sock, deadline):
+        ws, token = open_webui_socket_with_refresh(deadline)
+        active_chat_id = chat_id
+        completed = False
+        try:
+            tool_ids, filter_ids = webui_profile_options(token)
+            request_messages = (prior_messages + [{"role": "user", "content": clean_question}])[-7:]
+            active_chat_id, assistant_msg_id, _, token = start_native_run(
+                ws, token, active_chat_id, request_messages, tool_ids, filter_ids,
+                timeout=min(15, max(3, deadline - time.monotonic())),
+            )
+
+            stripper = CitationStripper()
+            streamed_parts = []
+            citation_entries = {}
+            all_urls = []
+            direct_urls = []
+            direct_files = []
+            search_files = []
+            call_tools = {}
+            had_tool_evidence = False
+            active_stopped_at = None
+
+            while True:
+                loop_deadline = min(deadline, active_stopped_at + 0.5) if active_stopped_at else deadline
+                try:
+                    ev_name, ev_body = ws.next_event(loop_deadline, client_sock=client_sock)
+                except TimeoutError:
+                    if active_stopped_at is not None and time.monotonic() < deadline:
+                        raise ValueError("Open WebUI run finished without completion event")
+                    raise
+
+                if ev_name != "events" or not isinstance(ev_body, dict):
+                    continue
+                if ev_body.get("chat_id") != active_chat_id or ev_body.get("message_id") != assistant_msg_id:
+                    continue
+
+                outer = ev_body.get("data")
+                if not isinstance(outer, dict):
+                    continue
+                ev_type = outer.get("type")
+                inner = outer.get("data") if isinstance(outer.get("data"), dict) else {}
+
+                if ev_type == "source":
+                    had_tool_evidence = True
+                    collect_source_event(inner, citation_entries, all_urls, search_files)
+                    continue
+
+                if ev_type == "response:completion":
+                    rtype = inner.get("type")
+                    if rtype == "response.output_text.delta":
+                        delta = inner.get("delta")
+                        if isinstance(delta, str) and delta:
+                            cleaned = stripper.feed(delta)
+                            if cleaned:
+                                streamed_parts.append(cleaned)
+                                emit("delta", {"text": cleaned})
+                    elif rtype == "response.output_item.done":
+                        item = inner.get("item") if isinstance(inner.get("item"), dict) else {}
+                        itype = item.get("type")
+                        if itype == "function_call":
+                            cid = item.get("call_id")
+                            name = item.get("name")
+                            if isinstance(cid, str) and isinstance(name, str):
+                                call_tools[cid] = name
+                                if name in KNOWLEDGE_SOURCE_TOOLS:
+                                    had_tool_evidence = True
+                        elif itype == "function_call_output":
+                            tool_name = call_tools.get(item.get("call_id"), "")
+                            collect_tool_output(
+                                tool_name, item.get("output"),
+                                direct_files, search_files, direct_urls, all_urls,
+                            )
+                    elif rtype == "response.failed" or inner.get("error"):
+                        raise ValueError("Open WebUI response stream failed")
+                    continue
+
+                if ev_type in {"chat:message:error", "chat:runs:cancel"}:
+                    err = inner.get("error")
+                    err_text = json.dumps(err) if err is not None else ""
+                    if "429" in err_text:
+                        raise UpstreamBusyError("Upstream rate limit")
+                    raise ValueError(f"Open WebUI event error: {ev_type}")
+
+                if ev_type == "chat:active":
+                    if inner.get("active") is False and active_stopped_at is None:
+                        active_stopped_at = time.monotonic()
+                    continue
+
+                if ev_type == "chat:completion":
+                    if inner.get("error"):
+                        err_text = json.dumps(inner.get("error"))
+                        if "429" in err_text:
+                            raise UpstreamBusyError("Upstream rate limit")
+                        raise ValueError("Open WebUI completion error")
+                    if inner.get("done"):
+                        if not streamed_parts and isinstance(inner.get("content"), str) and inner["content"]:
+                            cleaned = stripper.feed(inner["content"])
+                            if cleaned:
+                                streamed_parts.append(cleaned)
+                                emit("delta", {"text": cleaned})
+                        tail = stripper.finish()
+                        if tail:
+                            streamed_parts.append(tail)
+                            emit("delta", {"text": tail})
+                        if isinstance(inner.get("sources"), list):
+                            for src in inner["sources"]:
+                                if isinstance(src, dict):
+                                    collect_source_event(src, citation_entries, all_urls, search_files)
+                        full_answer = "".join(streamed_parts).strip()
+                        if not full_answer:
+                            raise ValueError("Open WebUI produced an empty answer")
+                        if inner.get("finish_reason") == "length":
+                            raise ValueError("Completion reached the token limit")
+                        completed = True
+                        sources = resolve_final_sources(
+                            stripper.cited_ids, citation_entries, direct_files,
+                            search_files, direct_urls, all_urls, had_tool_evidence, token,
+                        )
+                        next_messages = prior_messages + [
+                            {"role": "user", "content": clean_question},
+                            {"role": "assistant", "content": full_answer[:2400]},
+                        ]
+                        return sources, serialize_native_state(active_chat_id, questions, next_messages)
+        finally:
+            ws.close()
+            if not completed:
+                cancel_webui_run(active_chat_id, token)
+
+
+    def retrieve(query):
+        url = WEBUI + "/api/v1/retrieval/query/collection"
+        payload = {"collection_names": [COLLECTION], "query": query, "k": 5, "hybrid": False}
+        result, _ = webui_call("POST", "/api/v1/retrieval/query/collection", payload, timeout=12)
         documents = (result.get("documents") or [[]])[0] or []
         return [document[:2400] for document in documents[:5] if isinstance(document, str)]
 
 
     def completion_request(questions, documents):
-        return post_request(LITELLM + "/v1/chat/completions", {
+        return json_request("POST", LITELLM + "/v1/chat/completions", {
             "model": os.environ["LITELLM_MODEL"],
             "messages": [
                 {"role": "system", "content": PROMPT + "\nUse plain text without Markdown or URLs. The website displays source and project brief links. Keep the answer under 160 words."},
@@ -165,7 +991,7 @@ data:
         return list(dict.fromkeys(
             url for document in documents
             for url in re.findall(r"^https://[^\s]+$", document, re.MULTILINE)
-            if urlsplit(url).netloc in {"antblu.net", "docs.antblu.net"}
+            if urlsplit(url).netloc in PUBLIC_SOURCE_HOSTS
         ))[:8]
 
 
@@ -184,11 +1010,11 @@ data:
                 data.append(line[5:].lstrip(b" "))
 
 
-    def answer(questions, emit, deadline):
+    def answer_legacy(questions, emit, deadline):
         documents = retrieve("\n".join(questions[-2:])[-2200:])
         if not documents:
             emit("delta", {"text": "Anthony can confirm that. Include your question in a project brief."})
-            return [PUBLIC_ORIGIN + "/contact#quote"]
+            return [PUBLIC_ORIGIN + "/contact#quote"], json.dumps(questions[-3:])
 
         has_content = False
         finish_reason = None
@@ -198,7 +1024,7 @@ data:
             for event in completion_events(response, deadline):
                 if event == b"[DONE]":
                     if has_content and finish_reason == "stop":
-                        return public_sources(documents)
+                        return public_sources(documents), json.dumps(questions[-3:])
                     break
                 chunk = json.loads(event)
                 if chunk.get("error"):
@@ -286,6 +1112,7 @@ data:
         def ask(self, question):
             if not isinstance(question, str) or not 0 < len(question.strip()) <= 1200:
                 return self.respond(400, {"error": "Enter a question of up to 1,200 characters."})
+            clean_question = question.strip()
             key = self.session_key()
             request_id = secrets.token_urlsafe(16)
             session = None
@@ -303,7 +1130,8 @@ data:
                 return self.respond(429, {"error": BUSY})
 
             try:
-                questions = (json.loads(state) + [question.strip()])[-4:]
+                chat_id, prior_questions, prior_messages = parse_session_state(state)
+                questions = (prior_questions + [clean_question])[-4:]
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-store, no-transform")
@@ -313,16 +1141,24 @@ data:
                 self.end_headers()
                 try:
                     self.emit("ready", {})
-                    sources = answer(questions, self.emit, time.monotonic() + 65)
-                    committed_history = json.dumps(questions[-3:])
+                    if CHAT_MODE == "legacy":
+                        sources, committed_history = answer_legacy(
+                            questions, self.emit, time.monotonic() + LEGACY_DEADLINE_SECONDS,
+                        )
+                    else:
+                        sources, committed_history = answer_native(
+                            chat_id, questions, prior_messages, clean_question, self.emit,
+                            self.connection, time.monotonic() + NATIVE_DEADLINE_SECONDS,
+                        )
                     redis("EVAL", FINISH_TURN, 2, key, lock, request_id, committed_history)
                     self.emit("done", {"sources": sources})
                 except (BrokenPipeError, ConnectionResetError):
                     pass
-                except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
+                except (OSError, KeyError, TypeError, ValueError, AttributeError, UpstreamBusyError, PermissionError, EOFError) as error:
                     print(f"Services chat stream failed: {type(error).__name__}", flush=True)
+                    is_busy = isinstance(error, UpstreamBusyError) or (isinstance(error, HTTPError) and error.code == 429)
                     try:
-                        self.emit("error", {"message": BUSY if isinstance(error, HTTPError) and error.code == 429 else UNAVAILABLE})
+                        self.emit("error", {"message": BUSY if is_busy else UNAVAILABLE})
                     except OSError:
                         pass
             finally:

@@ -16,7 +16,7 @@ spec:
   template:
     metadata:
       annotations:
-        antblu.net/services-chat-config-checksum: "6e06d583027ba26dcf4e815b87db1b492d5548a626c1ef70f595fcdad951fe1a"
+        antblu.net/services-chat-config-checksum: "b4d3e3f192baa2e56b998a8e073c9b6091e09c26568574753919b3867a69d1c9"
       labels:
         app.kubernetes.io/name: antblu-services-chat
     spec:
@@ -45,6 +45,10 @@ spec:
               value: https://${ANTBLU_HOST}
             - name: OPEN_WEBUI_URL
               value: ${ANTBLU_CHAT_OPEN_WEBUI_URL}
+            - name: OPEN_WEBUI_MODEL
+              value: ${ANTBLU_CHAT_OPEN_WEBUI_MODEL}
+            - name: SERVICES_CHAT_MODE
+              value: ${ANTBLU_CHAT_MODE}
             - name: LITELLM_URL
               value: ${ANTBLU_CHAT_LITELLM_URL}
             - name: LITELLM_MODEL

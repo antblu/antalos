@@ -71,6 +71,8 @@ variables:
   ANTBLU_CHAT_OPEN_WEBUI_URL: https://ai.antblu.net
   ANTBLU_CHAT_LITELLM_URL: https://litellm.antblu.net
   ANTBLU_CHAT_MODEL: gemma-4-E4B-it-GGUF:UD-Q4_K_XL
+  ANTBLU_CHAT_OPEN_WEBUI_MODEL: antblu-services-chat
+  ANTBLU_CHAT_MODE: native
 
   # Emiliany storefront; its source and image build live in antblu/emiliany.
   EMILIANY_HOST: emiliany.com
