@@ -47,6 +47,8 @@ The `publichttps` entrypoint requires explicit opt-in. For a Kubernetes Ingress 
 
 Follow the [Azure HTTPS cutover](/admin-guide/azure-edge/#cut-over-public-https) when enabling this path on existing proxies.
 
+The Jellyfin route in `apps/jellyfin/` uses a selectorless Service and EndpointSlice to reach the Debian Caddy proxy over HTTPS. Set `JELLYFIN_HOST` and `JELLYFIN_CADDY_ADDRESS` in `apps/variables.yaml`. Traefik requests its public certificate through cert-manager and uses the Jellyfin hostname to verify Caddy's certificate. To check the public path, resolve the hostname using public DNS and request `/System/Info/Public` with TLS verification enabled.
+
 ## Availability before maintenance
 
 **HA ingress process tier for one serving-node loss; upstream routing and established connections remain separate.**
