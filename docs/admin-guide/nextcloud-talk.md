@@ -11,6 +11,8 @@ Talk uses different paths for signaling and media. HTTPS signaling can be routed
 
 The `nextcloud-talk-turn-0` Service selects the singleton Deployment by application label and follows its replacement pod. It uses `NEXTCLOUD_TALK_LOAD_BALANCER_IP` and `NEXTCLOUD_TALK_TURN_0_PORT`. Do not add competing TURN processes behind that allocation path.
 
+Janus loads its bundled configuration from `/usr/local/etc/janus`. The AIO startup script writes signaling and TURN settings to `/conf`. If Talk exits during startup, check the image's configuration paths in the previous container logs.
+
 ## 1. Set the network variables
 
 | Variable | Responsibility |

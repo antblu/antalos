@@ -37,7 +37,7 @@ On a new database, complete the upstream initial setup flow at `/if/flow/initial
 
 ## Profile pictures from Nextcloud
 
-The worker startup hook sets the Authentik system avatar mode to
+The worker startup hook sets the avatar mode on Authentik's global `SystemSettings` record to
 `https://<NEXTCLOUD_HOST>/index.php/avatar/%(username)s/512,initials`, using
 `NEXTCLOUD_HOST` from `apps/variables.yaml`. Nextcloud supplies the image;
 Authentik falls back to generated initials when the image is unavailable.

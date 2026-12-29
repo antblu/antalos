@@ -154,11 +154,11 @@ spec:
                     - -c
                     - |
                       import os
-                      from authentik.tenants.utils import get_current_tenant
+                      from authentik.admin.models import SystemSettings
 
-                      tenant = get_current_tenant()
-                      tenant.avatars = os.environ['NEXTCLOUD_AVATAR_URL'] + ',initials'
-                      tenant.save(update_fields=['avatars'])
+                      settings = SystemSettings.objects.get(pk=True)
+                      settings.avatars = os.environ['NEXTCLOUD_AVATAR_URL'] + ',initials'
+                      settings.save(update_fields=['avatars'])
 
                       exec(compile(open('/access-control/reconcile.py').read(), '/access-control/reconcile.py', 'exec'))
 

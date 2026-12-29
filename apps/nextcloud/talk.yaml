@@ -180,7 +180,8 @@ data:
     trap 'stop_services; exit 0' TERM INT
     eturnalctl foreground &
     children+=("$!")
-    janus --config=/conf/janus.jcfg --disable-colors --log-stdout \
+    # Use the image's default Janus config directory alongside its transport plugins.
+    janus --disable-colors --log-stdout \
       --full-trickle --debug-level "${JANUS_LOG_LEVEL:-3}" &
     children+=("$!")
     nextcloud-spreed-signaling -config /conf/signaling.conf &
