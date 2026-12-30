@@ -882,6 +882,8 @@
         enabled: true
         daemon_reload: true
 
+- import_playbook: jellyfin-subtitles.yml
+
 - import_playbook: homelable.yml
 
 - name: Register the Talk recording backend in Nextcloud

@@ -1,0 +1,105 @@
+---
+- name: Extract embedded subtitles when Jellyfin scans new videos
+  hosts: debian_arc
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  vars:
+    plugins: "{{ arc_compose_root }}/data/jellyfin/config/plugins"
+    plugin_dir: "{{ plugins }}/Subtitle Extract_8.0.0.0"
+    plugin_config: "{{ plugins }}/configurations/Jellyfin.Plugin.SubtitleExtract.xml"
+  tasks:
+    - name: Check the running Jellyfin version
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ jellyfin_port }}/System/Info/Public"
+      register: jellyfin_info
+      retries: 30
+      delay: 2
+      until: jellyfin_info.status == 200
+
+    - name: Check the plugin ABI before installation
+      ansible.builtin.assert:
+        that: jellyfin_info.json.Version.split('.')[0] == '12'
+
+    - name: Check for an existing Subtitle Extract installation
+      ansible.builtin.find:
+        paths: "{{ plugins }}"
+        patterns: Jellyfin.Plugin.SubtitleExtract.dll
+        recurse: true
+      register: subtitle_plugins
+
+    - name: Install Jellyfin's Subtitle Extract plugin
+      when: subtitle_plugins.matched == 0
+      block:
+        - name: Provide ZIP support for Ansible
+          ansible.builtin.apt:
+            name: unzip
+            state: present
+
+        - name: Download the verified Jellyfin 12 plugin
+          ansible.builtin.get_url:
+            url: https://repo.jellyfin.org/files/plugin/subtitle-extract/subtitle-extract_8.0.0.0.zip
+            checksum: sha256:ed8868024721c9322bc58c2378f19649921d45d0642d764d726a025356321185
+            dest: "{{ arc_compose_root }}/subtitle-extract.zip"
+            mode: "0644"
+
+        - name: Create the plugin directory
+          ansible.builtin.file:
+            path: "{{ plugin_dir }}"
+            state: directory
+            owner: "{{ jellyfin_uid }}"
+            group: "{{ jellyfin_gid }}"
+            mode: "0750"
+
+        - name: Extract the plugin and its manifest
+          ansible.builtin.unarchive:
+            src: "{{ arc_compose_root }}/subtitle-extract.zip"
+            remote_src: true
+            dest: "{{ plugin_dir }}"
+            owner: "{{ jellyfin_uid }}"
+            group: "{{ jellyfin_gid }}"
+          notify: Restart Jellyfin
+
+    - name: Create the Jellyfin plugin settings directory
+      ansible.builtin.file:
+        path: "{{ plugins }}/configurations"
+        state: directory
+        owner: "{{ jellyfin_uid }}"
+        group: "{{ jellyfin_gid }}"
+        mode: "0750"
+
+    - name: Enable subtitle extraction for new installations
+      ansible.builtin.copy:
+        dest: "{{ plugin_config }}"
+        owner: "{{ jellyfin_uid }}"
+        group: "{{ jellyfin_gid }}"
+        mode: "0640"
+        force: false
+        content: |
+          <PluginConfiguration>
+            <ExtractionDuringLibraryScan>true</ExtractionDuringLibraryScan>
+          </PluginConfiguration>
+      notify: Restart Jellyfin
+
+    - name: Enable scan extraction while preserving existing plugin preferences
+      ansible.builtin.lineinfile:
+        path: "{{ plugin_config }}"
+        regexp: '^\s*<ExtractionDuringLibraryScan>'
+        insertbefore: '</PluginConfiguration>'
+        line: '  <ExtractionDuringLibraryScan>true</ExtractionDuringLibraryScan>'
+      notify: Restart Jellyfin
+
+  handlers:
+    - name: Restart Jellyfin
+      ansible.builtin.command: /usr/bin/docker restart jellyfin
+      changed_when: true
+      notify: Wait for Jellyfin
+
+    - name: Wait for Jellyfin
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ jellyfin_port }}/health"
+      register: jellyfin_ready
+      retries: 60
+      delay: 2
+      until: jellyfin_ready.status == 200
