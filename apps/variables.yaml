@@ -16,7 +16,7 @@ variables:
   # renovate: datasource=helm depName=authentik registryUrl=https://charts.goauthentik.io
   AUTHENTIK_CHART_VERSION: 2026.11.0
   # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
-  CERT_MANAGER_CHART_VERSION: v1.21.3
+  CERT_MANAGER_CHART_VERSION: v1.22.0
   CERT_MANAGER_DNS01_RECURSIVE_NAMESERVER: https://1.1.1.1/dns-query
   JELLYFIN_HOST: jelly.antblu.net
   JELLYFIN_CADDY_ADDRESS: 10.30.0.27
