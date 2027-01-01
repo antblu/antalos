@@ -684,7 +684,7 @@ variables:
   # renovate: datasource=docker depName=ghcr.io/antblu/mautic
   MAUTIC_IMAGE_TAG: 7.2.1-1010-v4
   # renovate: datasource=github-releases depName=phpredis/phpredis
-  MAUTIC_PHPREDIS_VERSION: 6.3.0
+  MAUTIC_PHPREDIS_VERSION: 6.4.0
   # Match Invoice Ninja's MariaDB/Galera images.
   # renovate: datasource=docker depName=mariadb
   MAUTIC_MARIADB_IMAGE_TAG: 11.8.9
